@@ -289,3 +289,90 @@ def test_full_business_flow_store_quote_pdf_sale_production_cash_reports(client,
     assert overview["total_revenue"] == 105.0
     assert overview["sales_count"] == 1
     assert overview["top_customers"][0]["customer_name"] == "Pão & Café Maria <VIP>"
+
+
+def test_partial_payment_signal_and_final_settlement(client, auth_headers):
+    # Abre caixa com R$ 50,00
+    assert (
+        client.post(
+            "/api/v1/cash-register/open",
+            headers=auth_headers,
+            json={"opening_balance": "50.00"},
+        ).status_code
+        == 201
+    )
+
+    # Cria venda de R$ 200,00 com sinal de 50% (R$ 100,00) via PIX
+    sale_resp = client.post(
+        "/api/v1/sales",
+        headers=auth_headers,
+        json={
+            "customer_name": "João Personalizados",
+            "channel": "whatsapp",
+            "payment_method": "pix",
+            "status": "partial",
+            "initial_payment": "100.00",
+            "items": [
+                {
+                    "product_id": None,
+                    "description": "Kit Festa 50 peças",
+                    "quantity": "1",
+                    "unit_price": "200.00",
+                }
+            ],
+        },
+    )
+    assert sale_resp.status_code == 201, sale_resp.text
+    sale = sale_resp.json()
+    assert sale["status"] == "partial"
+    assert Decimal(sale["amount_paid"]) == Decimal("100.00")
+    assert Decimal(sale["balance_due"]) == Decimal("100.00")
+    assert len(sale["payments"]) == 1
+
+    # Caixa deve ter 50 + 100 = 150
+    cash1 = client.get("/api/v1/cash-register/current", headers=auth_headers).json()
+    assert Decimal(cash1["current_balance"]) == Decimal("150.00")
+
+    # Dashboard: faturamento hoje = 100, pendente a receber = 100
+    dash1 = client.get("/api/v1/reports/dashboard", headers=auth_headers).json()
+    assert dash1["revenue_today"] == 100.0
+    assert dash1["pending_sales_total"] == 100.0
+
+    # Recibo PDF parcial deve gerar corretamente
+    pdf_partial = client.get(f"/api/v1/sales/{sale['id']}/pdf", headers=auth_headers)
+    assert pdf_partial.status_code == 200
+    assert pdf_partial.content.startswith(b"%PDF-")
+
+    # Tentar pagar mais que o saldo restante deve retornar 400
+    over_pay = client.post(
+        f"/api/v1/sales/{sale['id']}/payments",
+        headers=auth_headers,
+        json={"amount": "150.00", "payment_method": "cash"},
+    )
+    assert over_pay.status_code == 400
+
+    # Receber os R$ 100,00 restantes na entrega via Dinheiro
+    settle_resp = client.post(
+        f"/api/v1/sales/{sale['id']}/payments",
+        headers=auth_headers,
+        json={
+            "amount": "100.00",
+            "payment_method": "cash",
+            "notes": "Restante na entrega",
+        },
+    )
+    assert settle_resp.status_code == 200, settle_resp.text
+    settled = settle_resp.json()
+    assert settled["status"] == "paid"
+    assert Decimal(settled["amount_paid"]) == Decimal("200.00")
+    assert Decimal(settled["balance_due"]) == Decimal("0.00")
+    assert len(settled["payments"]) == 2
+
+    # Caixa agora deve ter 150 + 100 = 250; Dashboard pendente = 0 e receita hoje = 200
+    cash2 = client.get("/api/v1/cash-register/current", headers=auth_headers).json()
+    assert Decimal(cash2["current_balance"]) == Decimal("250.00")
+
+    dash2 = client.get("/api/v1/reports/dashboard", headers=auth_headers).json()
+    assert dash2["revenue_today"] == 200.0
+    assert dash2["pending_sales_total"] == 0.0
+

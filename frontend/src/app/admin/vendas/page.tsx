@@ -4,7 +4,7 @@ import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
-  CheckCircle2,
+  Banknote,
   FileDown,
   Plus,
   Search,
@@ -47,6 +47,7 @@ export default function SalesPage() {
   const [channel, setChannel] = useState("in_person");
   const [paymentMethod, setPaymentMethod] = useState("pix");
   const [saleStatus, setSaleStatus] = useState("paid");
+  const [initialPayment, setInitialPayment] = useState("");
   const [discount, setDiscount] = useState("0");
   const [notes, setNotes] = useState("");
   const [createProduction, setCreateProduction] = useState(false);
@@ -54,6 +55,12 @@ export default function SalesPage() {
   const [items, setItems] = useState<ItemDraft[]>([
     { product_id: "", description: "", quantity: "1", unit_price: "0" },
   ]);
+
+  // Modal Receber Pagamento (Sinal / Restante)
+  const [payModal, setPayModal] = useState<Sale | null>(null);
+  const [payAmount, setPayAmount] = useState("");
+  const [payMethod, setPayMethod] = useState("pix");
+  const [payNotes, setPayNotes] = useState("");
 
   async function loadAll() {
     setLoading(true);
@@ -100,6 +107,7 @@ export default function SalesPage() {
     setChannel("in_person");
     setPaymentMethod("pix");
     setSaleStatus("paid");
+    setInitialPayment("");
     setDiscount("0");
     setNotes("");
     setCreateProduction(false);
@@ -142,6 +150,8 @@ export default function SalesPage() {
           channel,
           payment_method: paymentMethod,
           status: saleStatus,
+          initial_payment:
+            saleStatus === "partial" && initialPayment ? Number(initialPayment) : null,
           discount: Number(discount || 0),
           notes: notes.trim() || null,
           create_production_order: createProduction,
@@ -161,6 +171,33 @@ export default function SalesPage() {
       setFeedback({
         type: "err",
         text: err instanceof Error ? err.message : "Erro ao registrar venda.",
+      });
+    }
+  }
+
+  async function handleAddPayment(e: FormEvent) {
+    e.preventDefault();
+    if (!payModal) return;
+    setFeedback(null);
+    try {
+      await apiFetch(`/api/v1/sales/${payModal.id}/payments`, {
+        method: "POST",
+        body: JSON.stringify({
+          amount: Number(payAmount),
+          payment_method: payMethod,
+          notes: payNotes.trim() || null,
+        }),
+      });
+      setPayModal(null);
+      setFeedback({
+        type: "ok",
+        text: "Pagamento registrado com sucesso (e lançado no caixa se aberto)!",
+      });
+      await loadAll();
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof Error ? err.message : "Erro ao registrar pagamento.",
       });
     }
   }
@@ -245,7 +282,8 @@ export default function SalesPage() {
             className="px-3 py-2 text-xs font-semibold rounded-xl bg-white border border-slate-200"
           >
             <option value="">Todos os status</option>
-            <option value="paid">Pagas</option>
+            <option value="paid">Quitadas</option>
+            <option value="partial">Parcial (Sinal)</option>
             <option value="pending">Pendentes</option>
             <option value="cancelled">Canceladas</option>
           </select>
@@ -320,6 +358,11 @@ export default function SalesPage() {
                     <p className="text-xl font-extrabold text-slate-900">
                       {formatBRL(s.total_amount)}
                     </p>
+                    {Number(s.balance_due) > 0 && s.status !== "cancelled" && (
+                      <p className="text-xs font-semibold text-amber-700">
+                        Pago: {formatBRL(s.amount_paid)} · Falta: {formatBRL(s.balance_due)}
+                      </p>
+                    )}
                     {Number(s.discount) > 0 && (
                       <p className="text-xs text-emerald-700">
                         Desconto: {formatBRL(s.discount)}
@@ -339,6 +382,20 @@ export default function SalesPage() {
                   ))}
                 </div>
 
+                {s.payments && s.payments.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 text-[11px]">
+                    {s.payments.map((p) => (
+                      <span
+                        key={p.id}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800"
+                      >
+                        ✓ {formatBRL(p.amount)} ({PAYMENT_LABELS[p.payment_method] || p.payment_method}
+                        {p.notes ? ` · ${p.notes}` : ""})
+                      </span>
+                    ))}
+                  </div>
+                )}
+
                 <div className="flex flex-wrap justify-end gap-2">
                   <button
                     onClick={() => handleReceiptPdf(s)}
@@ -349,13 +406,22 @@ export default function SalesPage() {
                   </button>
                   {s.status !== "cancelled" && (
                     <>
-                      {s.status === "pending" && (
+                      {Number(s.balance_due) > 0 && (
                         <button
-                          onClick={() => handleChangeStatus(s, "paid")}
+                          onClick={() => {
+                            setPayModal(s);
+                            setPayAmount(String(Number(s.balance_due)));
+                            setPayMethod(s.payment_method || "pix");
+                            setPayNotes(
+                              s.status === "partial"
+                                ? "Pagamento restante na entrega"
+                                : "Pagamento"
+                            );
+                          }}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Marcar como Paga
+                          <Banknote className="w-3.5 h-3.5" />
+                          Receber Pagamento ({formatBRL(s.balance_due)})
                         </button>
                       )}
                       <button
@@ -450,21 +516,65 @@ export default function SalesPage() {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Status</label>
                   <select
                     value={saleStatus}
-                    onChange={(e) => setSaleStatus(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setSaleStatus(next);
+                      if (next === "partial" && !initialPayment && draftTotal > 0) {
+                        setInitialPayment((draftTotal / 2).toFixed(2));
+                      }
+                    }}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
                   >
-                    <option value="paid">Paga</option>
+                    <option value="paid">Quitada (100%)</option>
+                    <option value="partial">Sinal / Parcial</option>
                     <option value="pending">Pendente</option>
                   </select>
                 </div>
               </div>
 
-              {!cashOpen && saleStatus === "paid" && (
+              {saleStatus === "partial" && (
+                <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-sky-900">
+                      Valor do sinal recebido agora (R$) *
+                    </label>
+                    {draftTotal > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setInitialPayment((draftTotal / 2).toFixed(2))}
+                        className="text-[11px] font-bold text-[#0077E6] hover:underline cursor-pointer"
+                      >
+                        Usar 50% ({formatBRL(draftTotal / 2)})
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={initialPayment}
+                    onChange={(e) => setInitialPayment(e.target.value)}
+                    placeholder="Ex: 50.00"
+                    className="w-full px-3 py-2 rounded-xl border border-sky-300 bg-white text-sm"
+                  />
+                  {draftTotal > 0 && (
+                    <p className="text-[11px] text-sky-800">
+                      Restante na entrega:{" "}
+                      <strong>
+                        {formatBRL(Math.max(0, draftTotal - Number(initialPayment || 0)))}
+                      </strong>
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {!cashOpen && (saleStatus === "paid" || saleStatus === "partial") && (
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex gap-2 items-start">
                   <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                   <div>
-                    <strong>Atenção: o caixa está fechado.</strong> Esta venda paga não entrará
-                    automaticamente no caixa.{" "}
+                    <strong>Atenção: o caixa está fechado.</strong> O valor recebido agora não
+                    entrará automaticamente no caixa.{" "}
                     <Link href="/admin/caixa" className="underline font-bold">
                       Abrir caixa agora
                     </Link>
@@ -649,6 +759,116 @@ export default function SalesPage() {
                     Registrar Venda
                   </button>
                 </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Modal Receber Pagamento (Sinal / Restante) */}
+      {payModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h2 className="text-lg font-bold">Receber Pagamento</h2>
+                <p className="text-xs text-slate-500">
+                  Venda #{String(payModal.sale_number).padStart(4, "0")} — {payModal.customer_name}
+                </p>
+              </div>
+              <button onClick={() => setPayModal(null)} className="cursor-pointer">
+                <X className="w-5 h-5 text-slate-400" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1 mb-4">
+              <div className="flex justify-between">
+                <span>Total do pedido:</span>
+                <strong>{formatBRL(payModal.total_amount)}</strong>
+              </div>
+              <div className="flex justify-between text-emerald-700">
+                <span>Já pago:</span>
+                <strong>{formatBRL(payModal.amount_paid)}</strong>
+              </div>
+              <div className="flex justify-between text-amber-800 pt-1 border-t border-slate-200">
+                <span>Saldo restante:</span>
+                <strong>{formatBRL(payModal.balance_due)}</strong>
+              </div>
+            </div>
+
+            {!cashOpen && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex gap-2 items-start mb-4">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <strong>Caixa fechado:</strong> o recebimento será salvo na venda, mas não
+                  cairá no caixa.{" "}
+                  <Link href="/admin/caixa" className="underline font-bold">
+                    Abrir caixa
+                  </Link>
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={handleAddPayment} className="space-y-3.5">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Valor recebido (R$) *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    max={Number(payModal.balance_due)}
+                    required
+                    value={payAmount}
+                    onChange={(e) => setPayAmount(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Forma de pagamento
+                  </label>
+                  <select
+                    value={payMethod}
+                    onChange={(e) => setPayMethod(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                  >
+                    <option value="pix">PIX</option>
+                    <option value="cash">Dinheiro</option>
+                    <option value="credit_card">Cartão de Crédito</option>
+                    <option value="debit_card">Cartão de Débito</option>
+                    <option value="transfer">Transferência</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Observação
+                </label>
+                <input
+                  value={payNotes}
+                  onChange={(e) => setPayNotes(e.target.value)}
+                  placeholder="Ex: Sinal 50%, Pagamento na entrega..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPayModal(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-sm text-slate-600 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer"
+                >
+                  Confirmar Recebimento
+                </button>
               </div>
             </form>
           </div>

@@ -4,7 +4,7 @@ from app.models.product import Product
 from app.models.production_order import ProductionOrder
 from app.models.quote import Quote, QuoteItem
 from app.models.raw_material import RawMaterial
-from app.models.sale import Sale, SaleItem
+from app.models.sale import Sale, SaleItem, SalePayment
 from app.models.stock_movement import StockMovement
 from app.models.store_settings import StoreSettings
 from app.models.supplier import Supplier
@@ -21,6 +21,7 @@ __all__ = [
     "RawMaterial",
     "Sale",
     "SaleItem",
+    "SalePayment",
     "StockMovement",
     "StoreSettings",
     "Supplier",

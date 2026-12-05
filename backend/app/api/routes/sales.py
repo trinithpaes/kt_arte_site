@@ -8,7 +8,12 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_admin
 from app.database.connection import get_db
 from app.models.store_settings import StoreSettings
-from app.schemas.operations import SaleCreate, SaleResponse, SaleStatusUpdate
+from app.schemas.operations import (
+    SaleCreate,
+    SalePaymentCreate,
+    SaleResponse,
+    SaleStatusUpdate,
+)
 from app.services.operations_service import SaleService
 from app.services.pdf_service import generate_sale_receipt_pdf
 
@@ -52,6 +57,13 @@ def download_sale_receipt_pdf(sale_id: uuid.UUID, db: Session = Depends(get_db))
         media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="{filename}"'},
     )
+
+
+@router.post("/{sale_id}/payments", response_model=SaleResponse)
+def add_sale_payment(
+    sale_id: uuid.UUID, payload: SalePaymentCreate, db: Session = Depends(get_db)
+):
+    return SaleService(db).add_payment(sale_id, payload)
 
 
 @router.patch("/{sale_id}/status", response_model=SaleResponse)

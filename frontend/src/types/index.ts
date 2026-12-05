@@ -112,6 +112,14 @@ export interface Quote {
   updated_at: string;
 }
 
+export interface SalePayment {
+  id: string;
+  amount: string;
+  payment_method: string;
+  notes: string | null;
+  created_at: string;
+}
+
 export interface Sale {
   id: string;
   sale_number: number;
@@ -123,8 +131,11 @@ export interface Sale {
   status: string;
   discount: string;
   total_amount: string;
+  amount_paid: string;
+  balance_due: string;
   notes: string | null;
   items: DocumentItem[];
+  payments: SalePayment[];
   created_at: string;
   updated_at: string;
 }

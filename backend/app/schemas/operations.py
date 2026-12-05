@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 QuoteStatus = Literal["draft", "sent", "approved", "rejected", "converted"]
 SaleChannel = Literal["in_person", "whatsapp", "quote"]
 PaymentMethod = Literal["pix", "cash", "credit_card", "debit_card", "transfer", "other"]
-SaleStatus = Literal["paid", "pending", "cancelled"]
+SaleStatus = Literal["paid", "partial", "pending", "cancelled"]
 ProductionStatus = Literal["pending", "in_production", "finished", "delivered", "cancelled"]
 CashMovementType = Literal["inflow", "outflow"]
 CashMovementCategory = Literal[
@@ -101,7 +101,8 @@ class QuoteConvertRequest(BaseModel):
 
     channel: SaleChannel = "quote"
     payment_method: PaymentMethod = "pix"
-    status: Literal["paid", "pending"] = "paid"
+    status: Literal["paid", "partial", "pending"] = "paid"
+    initial_payment: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
     create_production_order: bool = True
     production_due_date: date | None = None
     notes: str | None = None
@@ -114,7 +115,8 @@ class SaleCreate(BaseModel):
     customer_name: str = Field(min_length=1, max_length=150)
     channel: SaleChannel = "in_person"
     payment_method: PaymentMethod = "pix"
-    status: Literal["paid", "pending"] = "paid"
+    status: Literal["paid", "partial", "pending"] = "paid"
+    initial_payment: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
     discount: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
     notes: str | None = None
     items: list[DocumentItemInput] = Field(min_length=1)
@@ -129,6 +131,24 @@ class SaleCreate(BaseModel):
         if not cleaned:
             raise ValueError("Informe o nome do cliente.")
         return cleaned
+
+
+class SalePaymentCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    payment_method: PaymentMethod = "pix"
+    notes: str | None = Field(default=None, max_length=255)
+
+
+class SalePaymentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    amount: Decimal
+    payment_method: str
+    notes: str | None
+    created_at: datetime
 
 
 class SaleStatusUpdate(BaseModel):
@@ -151,8 +171,11 @@ class SaleResponse(BaseModel):
     status: str
     discount: Decimal
     total_amount: Decimal
+    amount_paid: Decimal
+    balance_due: Decimal
     notes: str | None
     items: list[DocumentItemResponse]
+    payments: list[SalePaymentResponse] = []
     created_at: datetime
     updated_at: datetime
 

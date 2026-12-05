@@ -13,7 +13,7 @@ from app.models.customer import Customer
 from app.models.product import Product
 from app.models.production_order import ProductionOrder
 from app.models.quote import Quote
-from app.models.sale import Sale, SaleItem
+from app.models.sale import Sale, SaleItem, SalePayment
 from app.services.operations_service import CashRegisterService
 from app.services.raw_material_service import RawMaterialService
 
@@ -40,15 +40,15 @@ def get_dashboard(db: Session = Depends(get_db)):
     )
 
     revenue_today = db.scalar(
-        select(func.coalesce(func.sum(Sale.total_amount), Decimal("0"))).where(
-            Sale.status == "paid", Sale.created_at >= start_of_today
-        )
+        select(func.coalesce(func.sum(SalePayment.amount), Decimal("0")))
+        .join(Sale, SalePayment.sale_id == Sale.id)
+        .where(Sale.status != "cancelled", SalePayment.created_at >= start_of_today)
     ) or Decimal("0")
 
     revenue_month = db.scalar(
-        select(func.coalesce(func.sum(Sale.total_amount), Decimal("0"))).where(
-            Sale.status == "paid", Sale.created_at >= start_of_month
-        )
+        select(func.coalesce(func.sum(SalePayment.amount), Decimal("0")))
+        .join(Sale, SalePayment.sale_id == Sale.id)
+        .where(Sale.status != "cancelled", SalePayment.created_at >= start_of_month)
     ) or Decimal("0")
 
     sales_month_count = (
@@ -61,9 +61,9 @@ def get_dashboard(db: Session = Depends(get_db)):
     )
 
     pending_sales_total = db.scalar(
-        select(func.coalesce(func.sum(Sale.total_amount), Decimal("0"))).where(
-            Sale.status == "pending"
-        )
+        select(
+            func.coalesce(func.sum(Sale.total_amount - Sale.amount_paid), Decimal("0"))
+        ).where(Sale.status.in_(["pending", "partial"]))
     ) or Decimal("0")
 
     open_quotes_count = (
@@ -159,7 +159,7 @@ def get_reports_overview(
     db: Session = Depends(get_db),
 ):
     tz = _local_tz()
-    filters = [Sale.status == "paid"]
+    filters = [Sale.status.in_(["paid", "partial"])]
     if start_date:
         filters.append(
             Sale.created_at
@@ -172,7 +172,7 @@ def get_reports_overview(
         )
 
     total_revenue = db.scalar(
-        select(func.coalesce(func.sum(Sale.total_amount), Decimal("0"))).where(*filters)
+        select(func.coalesce(func.sum(Sale.amount_paid), Decimal("0"))).where(*filters)
     ) or Decimal("0")
 
     sales_count = db.scalar(select(func.count(Sale.id)).where(*filters)) or 0
@@ -182,22 +182,22 @@ def get_reports_overview(
         select(
             Sale.channel,
             func.count(Sale.id),
-            func.coalesce(func.sum(Sale.total_amount), Decimal("0")),
+            func.coalesce(func.sum(Sale.amount_paid), Decimal("0")),
         )
         .where(*filters)
         .group_by(Sale.channel)
-        .order_by(func.sum(Sale.total_amount).desc())
+        .order_by(func.sum(Sale.amount_paid).desc())
     ).all()
 
     by_payment_rows = db.execute(
         select(
             Sale.payment_method,
             func.count(Sale.id),
-            func.coalesce(func.sum(Sale.total_amount), Decimal("0")),
+            func.coalesce(func.sum(Sale.amount_paid), Decimal("0")),
         )
         .where(*filters)
         .group_by(Sale.payment_method)
-        .order_by(func.sum(Sale.total_amount).desc())
+        .order_by(func.sum(Sale.amount_paid).desc())
     ).all()
 
     top_products_rows = db.execute(
@@ -217,11 +217,11 @@ def get_reports_overview(
         select(
             Sale.customer_name,
             func.count(Sale.id).label("orders_count"),
-            func.sum(Sale.total_amount).label("total_spent"),
+            func.sum(Sale.amount_paid).label("total_spent"),
         )
         .where(*filters)
         .group_by(Sale.customer_name)
-        .order_by(func.sum(Sale.total_amount).desc())
+        .order_by(func.sum(Sale.amount_paid).desc())
         .limit(10)
     ).all()
 
@@ -230,7 +230,7 @@ def get_reports_overview(
         select(
             day_expr.label("day"),
             func.count(Sale.id),
-            func.coalesce(func.sum(Sale.total_amount), Decimal("0")),
+            func.coalesce(func.sum(Sale.amount_paid), Decimal("0")),
         )
         .where(*filters)
         .group_by(day_expr)

@@ -56,7 +56,8 @@ export const QUOTE_STATUS_LABELS: Record<string, { label: string; color: string 
 };
 
 export const SALE_STATUS_LABELS: Record<string, { label: string; color: string }> = {
-  paid: { label: "Paga", color: "bg-emerald-100 text-emerald-700" },
+  paid: { label: "Quitada", color: "bg-emerald-100 text-emerald-700" },
+  partial: { label: "Parcial (Sinal)", color: "bg-sky-100 text-sky-800" },
   pending: { label: "Pendente", color: "bg-amber-100 text-amber-800" },
   cancelled: { label: "Cancelada", color: "bg-rose-100 text-rose-700" },
 };

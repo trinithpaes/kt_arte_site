@@ -12,7 +12,7 @@ from app.models.cash_register import CashMovement, CashRegister
 from app.models.production_order import ProductionOrder
 from app.models.quote import Quote, QuoteItem
 from app.models.raw_material import RawMaterial
-from app.models.sale import Sale, SaleItem
+from app.models.sale import Sale, SaleItem, SalePayment
 from app.models.stock_movement import StockMovement
 from app.schemas.operations import (
     CashMovementCreate,
@@ -29,6 +29,7 @@ from app.schemas.operations import (
     QuoteCreate,
     QuoteUpdate,
     SaleCreate,
+    SalePaymentCreate,
     SaleStatusUpdate,
 )
 from app.schemas.raw_material import StockMovementCreate
@@ -56,6 +57,27 @@ def _calculate_items_and_total(
         raise ValidationDomainError("O desconto não pode ser maior que o subtotal dos itens.")
     total = (subtotal_sum - discount).quantize(Decimal("0.01"))
     return prepared, total
+
+
+def _resolve_initial_payment(
+    requested_status: str, total_amount: Decimal, initial_payment: Decimal | None
+) -> tuple[str, Decimal, str]:
+    if requested_status == "pending" or total_amount <= 0:
+        return ("paid" if total_amount == 0 and requested_status == "paid" else "pending", Decimal("0.00"), "")
+    if requested_status == "paid":
+        return ("paid", total_amount, "Pagamento integral")
+    # requested_status == "partial"
+    if initial_payment is None or initial_payment <= 0:
+        raise ValidationDomainError(
+            "Para pagamento parcial (sinal), informe o valor recebido de entrada."
+        )
+    if initial_payment > total_amount:
+        raise ValidationDomainError(
+            "O valor do sinal não pode ser maior que o total do pedido."
+        )
+    if initial_payment == total_amount:
+        return ("paid", total_amount, "Pagamento integral")
+    return ("partial", initial_payment.quantize(Decimal("0.01")), "Sinal / Entrada")
 
 
 class CashRegisterService:
@@ -143,34 +165,32 @@ class CashRegisterService:
             self.db.flush()
         return movement
 
-    def record_sale_inflow_if_open(self, sale: Sale) -> None:
-        if sale.total_amount <= 0:
+    def record_payment_inflow_if_open(
+        self,
+        sale: Sale,
+        amount: Decimal,
+        payment_method: str,
+        label: str = "Pagamento",
+    ) -> None:
+        if amount <= 0:
             return
         register = self.get_open_register()
         if not register:
-            return
-        already = self.db.scalar(
-            select(CashMovement).where(
-                CashMovement.sale_id == sale.id,
-                CashMovement.movement_type == "inflow",
-            )
-        )
-        if already:
             return
         self.db.add(
             CashMovement(
                 cash_register_id=register.id,
                 movement_type="inflow",
                 category="sale",
-                amount=sale.total_amount,
-                payment_method=sale.payment_method,
-                description=f"Venda #{sale.sale_number:04d} - {sale.customer_name}",
+                amount=amount,
+                payment_method=payment_method,
+                description=f"{label} Venda #{sale.sale_number:04d} - {sale.customer_name}",
                 sale_id=sale.id,
             )
         )
 
-    def record_sale_refund_if_open(self, sale: Sale) -> None:
-        if sale.total_amount <= 0:
+    def record_sale_refund_if_open(self, sale: Sale, amount: Decimal) -> None:
+        if amount <= 0:
             return
         register = self.get_open_register()
         if not register:
@@ -180,7 +200,7 @@ class CashRegisterService:
                 cash_register_id=register.id,
                 movement_type="outflow",
                 category="refund",
-                amount=sale.total_amount,
+                amount=amount,
                 payment_method=sale.payment_method,
                 description=f"Estorno Venda #{sale.sale_number:04d} - {sale.customer_name}",
                 sale_id=sale.id,
@@ -313,15 +333,20 @@ class QuoteService:
         if quote.status == "rejected":
             raise ValidationDomainError("Orçamentos recusados não podem ser convertidos.")
 
+        final_status, paid_now, pay_label = _resolve_initial_payment(
+            payload.status, quote.total_amount, payload.initial_payment
+        )
+
         sale = Sale(
             customer_id=quote.customer_id,
             customer_name=quote.customer_name,
             quote_id=quote.id,
             channel=payload.channel,
             payment_method=payload.payment_method,
-            status=payload.status,
+            status=final_status,
             discount=quote.discount,
             total_amount=quote.total_amount,
+            amount_paid=paid_now,
             notes=payload.notes or quote.notes,
             items=[
                 SaleItem(
@@ -338,8 +363,18 @@ class QuoteService:
         self.db.add(sale)
         self.db.flush()
 
-        if sale.status == "paid":
-            CashRegisterService(self.db).record_sale_inflow_if_open(sale)
+        if paid_now > 0:
+            self.db.add(
+                SalePayment(
+                    sale_id=sale.id,
+                    amount=paid_now,
+                    payment_method=sale.payment_method,
+                    notes=pay_label,
+                )
+            )
+            CashRegisterService(self.db).record_payment_inflow_if_open(
+                sale, paid_now, sale.payment_method, pay_label
+            )
 
         if payload.create_production_order:
             summary = ", ".join(f"{item.description}" for item in quote.items[:3])
@@ -366,7 +401,12 @@ class SaleService:
         self.db = db
 
     def get(self, sale_id: uuid.UUID) -> Sale:
-        stmt = select(Sale).options(selectinload(Sale.items)).where(Sale.id == sale_id)
+        stmt = (
+            select(Sale)
+            .options(selectinload(Sale.items), selectinload(Sale.payments))
+            .where(Sale.id == sale_id)
+            .execution_options(populate_existing=True)
+        )
         sale = self.db.scalar(stmt)
         if not sale:
             raise NotFoundError("Venda não encontrada.")
@@ -380,7 +420,9 @@ class SaleService:
         search: str | None = None,
     ) -> list[Sale]:
         stmt = (
-            select(Sale).options(selectinload(Sale.items)).order_by(Sale.created_at.desc())
+            select(Sale)
+            .options(selectinload(Sale.items), selectinload(Sale.payments))
+            .order_by(Sale.created_at.desc())
         )
         if status_filter:
             stmt = stmt.where(Sale.status == status_filter)
@@ -393,22 +435,36 @@ class SaleService:
 
     def create(self, payload: SaleCreate) -> Sale:
         prepared_items, total = _calculate_items_and_total(payload.items, payload.discount)
+        final_status, paid_now, pay_label = _resolve_initial_payment(
+            payload.status, total, payload.initial_payment
+        )
         sale = Sale(
             customer_id=payload.customer_id,
             customer_name=payload.customer_name,
             channel=payload.channel,
             payment_method=payload.payment_method,
-            status=payload.status,
+            status=final_status,
             discount=payload.discount,
             total_amount=total,
+            amount_paid=paid_now,
             notes=payload.notes,
             items=[SaleItem(**item) for item in prepared_items],
         )
         self.db.add(sale)
         self.db.flush()
 
-        if sale.status == "paid":
-            CashRegisterService(self.db).record_sale_inflow_if_open(sale)
+        if paid_now > 0:
+            self.db.add(
+                SalePayment(
+                    sale_id=sale.id,
+                    amount=paid_now,
+                    payment_method=sale.payment_method,
+                    notes=pay_label,
+                )
+            )
+            CashRegisterService(self.db).record_payment_inflow_if_open(
+                sale, paid_now, sale.payment_method, pay_label
+            )
 
         if payload.create_production_order:
             title = payload.production_title or (
@@ -429,19 +485,71 @@ class SaleService:
         self.db.commit()
         return self.get(sale.id)
 
+    def add_payment(self, sale_id: uuid.UUID, payload: SalePaymentCreate) -> Sale:
+        sale = self.get(sale_id)
+        if sale.status == "cancelled":
+            raise ValidationDomainError(
+                "Não é possível registrar pagamento em uma venda cancelada."
+            )
+        remaining = sale.balance_due
+        if remaining <= 0:
+            raise ValidationDomainError("Esta venda já está totalmente quitada.")
+        if payload.amount > remaining:
+            raise ValidationDomainError(
+                f"O valor informado excede o saldo restante (R$ {remaining:.2f})."
+            )
+
+        new_paid = (sale.amount_paid + payload.amount).quantize(Decimal("0.01"))
+        sale.amount_paid = new_paid
+        sale.payment_method = payload.payment_method
+        sale.status = "paid" if new_paid >= sale.total_amount else "partial"
+
+        note = payload.notes or (
+            "Quitação final" if sale.status == "paid" else "Pagamento parcial"
+        )
+        sale.payments.append(
+            SalePayment(
+                amount=payload.amount,
+                payment_method=payload.payment_method,
+                notes=note,
+            )
+        )
+        CashRegisterService(self.db).record_payment_inflow_if_open(
+            sale, payload.amount, payload.payment_method, note
+        )
+        self.db.commit()
+        return self.get(sale.id)
+
     def update_status(self, sale_id: uuid.UUID, payload: SaleStatusUpdate) -> Sale:
         sale = self.get(sale_id)
         previous_status = sale.status
+        cash_service = CashRegisterService(self.db)
 
         if payload.payment_method:
             sale.payment_method = payload.payment_method
-        sale.status = payload.status
 
-        cash_service = CashRegisterService(self.db)
-        if previous_status != "paid" and sale.status == "paid":
-            cash_service.record_sale_inflow_if_open(sale)
-        elif previous_status == "paid" and sale.status == "cancelled":
-            cash_service.record_sale_refund_if_open(sale)
+        if payload.status == "paid" and previous_status != "paid":
+            remaining = sale.balance_due
+            if remaining > 0:
+                sale.amount_paid = sale.total_amount
+                label = "Quitação final" if previous_status == "partial" else "Pagamento integral"
+                sale.payments.append(
+                    SalePayment(
+                        amount=remaining,
+                        payment_method=sale.payment_method,
+                        notes=label,
+                    )
+                )
+                cash_service.record_payment_inflow_if_open(
+                    sale, remaining, sale.payment_method, label
+                )
+            sale.status = "paid"
+        elif payload.status == "cancelled" and previous_status != "cancelled":
+            if sale.amount_paid > 0:
+                cash_service.record_sale_refund_if_open(sale, sale.amount_paid)
+            sale.status = "cancelled"
+        else:
+            sale.status = payload.status
 
         self.db.commit()
         return self.get(sale.id)

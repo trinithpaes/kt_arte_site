@@ -58,6 +58,7 @@ export default function QuotesPage() {
   const [convChannel, setConvChannel] = useState("quote");
   const [convPayment, setConvPayment] = useState("pix");
   const [convStatus, setConvStatus] = useState("paid");
+  const [convInitialPayment, setConvInitialPayment] = useState("");
   const [convProduction, setConvProduction] = useState(true);
   const [convDueDate, setConvDueDate] = useState("");
 
@@ -268,6 +269,10 @@ export default function QuotesPage() {
           channel: convChannel,
           payment_method: convPayment,
           status: convStatus,
+          initial_payment:
+            convStatus === "partial" && convInitialPayment
+              ? Number(convInitialPayment)
+              : null,
           create_production_order: convProduction,
           production_due_date: convDueDate || null,
         }),
@@ -481,6 +486,7 @@ export default function QuotesPage() {
                           setConvChannel("quote");
                           setConvPayment("pix");
                           setConvStatus("paid");
+                          setConvInitialPayment((Number(q.total_amount) / 2).toFixed(2));
                           setConvProduction(true);
                           setConvDueDate("");
                         }}
@@ -821,17 +827,60 @@ export default function QuotesPage() {
                   onChange={(e) => setConvStatus(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
                 >
-                  <option value="paid">Paga (lança no caixa aberto automaticamente)</option>
-                  <option value="pending">Pendente (a receber)</option>
+                  <option value="paid">Quitada (valor total no caixa aberto)</option>
+                  <option value="partial">Sinal / Pagamento parcial (ex: 50% entrada)</option>
+                  <option value="pending">Pendente (a receber integral)</option>
                 </select>
               </div>
 
-              {!cashOpen && convStatus === "paid" && (
+              {convStatus === "partial" && (
+                <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-sky-900">
+                      Valor recebido de sinal (R$) *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConvInitialPayment(
+                          (Number(convertModal.total_amount) / 2).toFixed(2)
+                        )
+                      }
+                      className="text-[11px] font-bold text-[#0077E6] hover:underline cursor-pointer"
+                    >
+                      Usar 50% ({formatBRL(Number(convertModal.total_amount) / 2)})
+                    </button>
+                  </div>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    max={Number(convertModal.total_amount)}
+                    required
+                    value={convInitialPayment}
+                    onChange={(e) => setConvInitialPayment(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-sky-300 bg-white text-sm"
+                  />
+                  <p className="text-[11px] text-sky-800">
+                    Restante na entrega:{" "}
+                    <strong>
+                      {formatBRL(
+                        Math.max(
+                          0,
+                          Number(convertModal.total_amount) - Number(convInitialPayment || 0)
+                        )
+                      )}
+                    </strong>
+                  </p>
+                </div>
+              )}
+
+              {!cashOpen && (convStatus === "paid" || convStatus === "partial") && (
                 <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex gap-2 items-start">
                   <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                   <div>
-                    <strong>Atenção: o caixa está fechado.</strong> Esta venda será salva como
-                    paga, mas não será lançada no caixa.{" "}
+                    <strong>Atenção: o caixa está fechado.</strong> O valor recebido agora será
+                    salvo no pedido, mas não será lançado no caixa.{" "}
                     <Link href="/admin/caixa" className="underline font-bold">
                       Abrir caixa agora
                     </Link>

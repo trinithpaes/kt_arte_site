@@ -27,7 +27,8 @@ QUOTE_STATUS_LABELS = {
 }
 
 SALE_STATUS_LABELS = {
-    "paid": "Pago",
+    "paid": "Quitado",
+    "partial": "Sinal / Parcial",
     "pending": "Pagamento Pendente",
     "cancelled": "Cancelado",
 }
@@ -90,6 +91,7 @@ def _build_document_pdf(
     discount: Decimal,
     total_amount: Decimal,
     total_label: str,
+    extra_totals: list[tuple[str, str]] | None = None,
     notes: str | None,
     footer_note: str,
     store: StoreSettings | None,
@@ -275,6 +277,10 @@ def _build_document_pdf(
     if discount > 0:
         totals_rows.append(["Desconto:", f"- {_fmt_brl(discount)}"])
     totals_rows.append([total_label, _fmt_brl(total_amount)])
+    total_row_index = len(totals_rows) - 1
+    if extra_totals:
+        for label, val in extra_totals:
+            totals_rows.append([label, val])
 
     totals_table = Table(totals_rows, colWidths=[132 * mm, 42 * mm])
     totals_table.setStyle(
@@ -284,10 +290,11 @@ def _build_document_pdf(
                 ("FONTSIZE", (0, 0), (-1, -1), 10),
                 ("TOPPADDING", (0, 0), (-1, -1), 5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("FONTNAME", (0, total_row_index), (-1, total_row_index), "Helvetica-Bold"),
+                ("FONTSIZE", (0, total_row_index), (-1, total_row_index), 11.5),
+                ("TEXTCOLOR", (0, total_row_index), (-1, total_row_index), brand_navy),
+                ("LINEABOVE", (0, total_row_index), (-1, total_row_index), 1.5, brand_cyan),
                 ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
-                ("FONTSIZE", (0, -1), (-1, -1), 12),
-                ("TEXTCOLOR", (0, -1), (-1, -1), brand_navy),
-                ("LINEABOVE", (0, -1), (-1, -1), 1.5, brand_cyan),
             ]
         )
     )
@@ -350,6 +357,28 @@ def generate_quote_pdf(quote: Quote, store: StoreSettings | None) -> bytes:
 def generate_sale_receipt_pdf(sale: Sale, store: StoreSettings | None) -> bytes:
     payment_str = PAYMENT_LABELS.get(sale.payment_method, sale.payment_method)
     channel_str = CHANNEL_LABELS.get(sale.channel, sale.channel)
+    extra_totals: list[tuple[str, str]] = [
+        ("Valor pago:", _fmt_brl(sale.amount_paid)),
+    ]
+    if sale.balance_due > 0:
+        extra_totals.append(("SALDO RESTANTE A PAGAR:", _fmt_brl(sale.balance_due)))
+
+    payments_lines = []
+    if sale.payments:
+        payments_lines.append("Histórico de pagamentos recebidos:")
+        for p in sale.payments:
+            pm = PAYMENT_LABELS.get(p.payment_method, p.payment_method)
+            note_txt = f" ({p.notes})" if p.notes else ""
+            payments_lines.append(
+                f"• {_fmt_local_datetime(p.created_at)} — {_fmt_brl(p.amount)} via {pm}{note_txt}"
+            )
+    combined_notes_parts = []
+    if payments_lines:
+        combined_notes_parts.append("\n".join(payments_lines))
+    if sale.notes:
+        combined_notes_parts.append(sale.notes)
+    combined_notes = "\n\n".join(combined_notes_parts) or None
+
     return _build_document_pdf(
         doc_label="RECIBO DE PEDIDO",
         doc_number=sale.sale_number,
@@ -357,12 +386,13 @@ def generate_sale_receipt_pdf(sale: Sale, store: StoreSettings | None) -> bytes:
         status_str=SALE_STATUS_LABELS.get(sale.status, sale.status),
         customer_name=sale.customer_name,
         info_left_extra=f"<b>Canal de atendimento:</b> {_safe(channel_str)}",
-        info_right_html=f"<b>Forma de pagamento:</b> {_safe(payment_str)}<br/><b>Situação:</b> {_safe(SALE_STATUS_LABELS.get(sale.status, sale.status))}",
+        info_right_html=f"<b>Última forma de pgto:</b> {_safe(payment_str)}<br/><b>Situação:</b> {_safe(SALE_STATUS_LABELS.get(sale.status, sale.status))}",
         items=sale.items,
         discount=sale.discount,
         total_amount=sale.total_amount,
         total_label="TOTAL DO PEDIDO:",
-        notes=sale.notes,
+        extra_totals=extra_totals,
+        notes=combined_notes,
         footer_note="Obrigado pela preferência! Guarde este comprovante para acompanhamento do seu pedido.",
         store=store,
     )
