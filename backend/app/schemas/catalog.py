@@ -1,0 +1,180 @@
+import uuid
+from datetime import datetime
+from decimal import Decimal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class ProductCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=160)
+    category: str = Field(default="Personalizados", min_length=1, max_length=80)
+    description: str | None = None
+    price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    image_url: str | None = Field(default=None, max_length=500)
+    is_customizable: bool = True
+    production_days: int = Field(default=3, ge=0, le=365)
+    is_published: bool = True
+
+    @field_validator("name", "category")
+    @classmethod
+    def validate_not_blank(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Este campo não pode ficar em branco.")
+        return cleaned
+
+
+class ProductUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    category: str | None = Field(default=None, min_length=1, max_length=80)
+    description: str | None = None
+    price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    image_url: str | None = Field(default=None, max_length=500)
+    is_customizable: bool | None = None
+    production_days: int | None = Field(default=None, ge=0, le=365)
+    is_published: bool | None = None
+    is_active: bool | None = None
+
+    @field_validator("name", "category")
+    @classmethod
+    def validate_not_blank(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Este campo não pode ficar em branco.")
+        return cleaned
+
+
+class ProductResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    category: str
+    description: str | None
+    price: Decimal
+    image_url: str | None
+    is_customizable: bool
+    production_days: int
+    is_published: bool
+    is_active: bool
+    has_sales: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
+class CustomerCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=150)
+    phone: str | None = Field(default=None, max_length=30)
+    email: str | None = Field(default=None, max_length=255)
+    document: str | None = Field(default=None, max_length=30)
+    address: str | None = Field(default=None, max_length=255)
+    notes: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("O nome do cliente não pode ficar em branco.")
+        return cleaned
+
+
+class CustomerUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=150)
+    phone: str | None = Field(default=None, max_length=30)
+    email: str | None = Field(default=None, max_length=255)
+    document: str | None = Field(default=None, max_length=30)
+    address: str | None = Field(default=None, max_length=255)
+    notes: str | None = None
+    is_active: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("O nome do cliente não pode ficar em branco.")
+        return cleaned
+
+
+class CustomerResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    phone: str | None
+    email: str | None
+    document: str | None
+    address: str | None
+    notes: str | None
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class SupplierCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=150)
+    contact_name: str | None = Field(default=None, max_length=120)
+    phone: str | None = Field(default=None, max_length=30)
+    email: str | None = Field(default=None, max_length=255)
+    document: str | None = Field(default=None, max_length=30)
+    notes: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("O nome do fornecedor não pode ficar em branco.")
+        return cleaned
+
+
+class SupplierUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=150)
+    contact_name: str | None = Field(default=None, max_length=120)
+    phone: str | None = Field(default=None, max_length=30)
+    email: str | None = Field(default=None, max_length=255)
+    document: str | None = Field(default=None, max_length=30)
+    notes: str | None = None
+    is_active: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("O nome do fornecedor não pode ficar em branco.")
+        return cleaned
+
+
+class SupplierResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    contact_name: str | None
+    phone: str | None
+    email: str | None
+    document: str | None
+    notes: str | None
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime

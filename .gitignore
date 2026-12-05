@@ -20,3 +20,12 @@ out/
 
 # Arquivos temporarios
 *.log
+
+# Uploads locais de produtos
+backend/uploads/products/*
+!backend/uploads/products/.gitkeep
+
+# Backups locais do banco
+backups/
+
+

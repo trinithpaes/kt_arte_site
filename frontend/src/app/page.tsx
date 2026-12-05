@@ -1,0 +1,951 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Award,
+  CheckCircle2,
+  Clock,
+  Instagram,
+  Lock,
+  Mail,
+  MapPin,
+  MessageCircle,
+  Minus,
+  Package,
+  Palette,
+  Plus,
+  Search,
+  ShoppingBag,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import { apiFetch, resolveImageUrl } from "@/lib/api";
+import { formatBRL } from "@/lib/format";
+import type { Product, StoreSettings } from "@/types";
+
+interface CartItem {
+  product: Product;
+  quantity: number;
+  customNote: string;
+}
+
+const CART_STORAGE_KEY = "kt_artes_store_cart";
+
+export default function StoreHomePage() {
+  const [store, setStore] = useState<StoreSettings | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<string[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<string>("Todas");
+  const [search, setSearch] = useState<string>("");
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartOpen, setCartOpen] = useState<boolean>(false);
+  const [customerName, setCustomerName] = useState<string>("");
+  const [generalNotes, setGeneralNotes] = useState<string>("");
+
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [detailQty, setDetailQty] = useState<number>(1);
+  const [detailNote, setDetailNote] = useState<string>("");
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(CART_STORAGE_KEY);
+      if (saved) setCart(JSON.parse(saved));
+    } catch {
+      // ignore corrupted storage
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+    } catch {
+      // ignore storage failure
+    }
+  }, [cart]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadStore() {
+      setLoading(true);
+      setError(null);
+      try {
+        const [storeData, prodData, catData] = await Promise.all([
+          apiFetch<StoreSettings>("/api/v1/store/info", { auth: false }),
+          apiFetch<Product[]>("/api/v1/store/products", { auth: false }),
+          apiFetch<string[]>("/api/v1/store/categories", { auth: false }),
+        ]);
+        if (!active) return;
+        setStore(storeData);
+        setProducts(prodData);
+        setCategories(catData);
+      } catch (err) {
+        if (!active) return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Não foi possível carregar o catálogo. Verifique se o backend está online."
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    loadStore();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const filteredProducts = useMemo(() => {
+    return products.filter((p) => {
+      const matchesCat = selectedCategory === "Todas" || p.category === selectedCategory;
+      const q = search.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        (p.description || "").toLowerCase().includes(q);
+      return matchesCat && matchesSearch;
+    });
+  }, [products, selectedCategory, search]);
+
+  const cartCount = useMemo(
+    () => cart.reduce((acc, item) => acc + item.quantity, 0),
+    [cart]
+  );
+
+  const cartTotal = useMemo(
+    () => cart.reduce((acc, item) => acc + Number(item.product.price) * item.quantity, 0),
+    [cart]
+  );
+
+  function addToCart(product: Product, qty = 1, customNote = "") {
+    setCart((prev) => {
+      const existing = prev.find((i) => i.product.id === product.id);
+      if (existing) {
+        return prev.map((i) =>
+          i.product.id === product.id
+            ? {
+                ...i,
+                quantity: i.quantity + qty,
+                customNote: customNote.trim()
+                  ? [i.customNote, customNote.trim()].filter(Boolean).join(" | ")
+                  : i.customNote,
+              }
+            : i
+        );
+      }
+      return [...prev, { product, quantity: qty, customNote: customNote.trim() }];
+    });
+    setCartOpen(true);
+  }
+
+  function openProductDetail(product: Product) {
+    setSelectedProduct(product);
+    setDetailQty(1);
+    setDetailNote("");
+  }
+
+  function updateQuantity(productId: string, delta: number) {
+    setCart((prev) =>
+      prev
+        .map((item) =>
+          item.product.id === productId
+            ? { ...item, quantity: item.quantity + delta }
+            : item
+        )
+        .filter((item) => item.quantity > 0)
+    );
+  }
+
+  function updateCustomNote(productId: string, customNote: string) {
+    setCart((prev) =>
+      prev.map((item) =>
+        item.product.id === productId ? { ...item, customNote } : item
+      )
+    );
+  }
+
+  function removeFromCart(productId: string) {
+    setCart((prev) => prev.filter((item) => item.product.id !== productId));
+  }
+
+  function handleSendWhatsApp() {
+    if (cart.length === 0) return;
+    const rawNumber = (store?.whatsapp_number || "").replace(/\D/g, "");
+    const lines: string[] = [
+      `Olá, *${store?.store_name || "KT.artes"}*! Gostaria de solicitar um pedido pelo catálogo online:`,
+      "",
+    ];
+
+    if (customerName.trim()) {
+      lines.push(`*Cliente:* ${customerName.trim()}`);
+      lines.push("");
+    }
+
+    lines.push("*Itens escolhidos:*");
+    cart.forEach((item, index) => {
+      const subtotal = Number(item.product.price) * item.quantity;
+      lines.push(
+        `${index + 1}. *${item.product.name}* — ${item.quantity}x ${formatBRL(item.product.price)} = ${formatBRL(subtotal)}`
+      );
+      if (item.customNote.trim()) {
+        lines.push(`   _Personalização:_ ${item.customNote.trim()}`);
+      }
+    });
+
+    lines.push("");
+    lines.push(`*Total estimado:* ${formatBRL(cartTotal)}`);
+
+    if (generalNotes.trim()) {
+      lines.push(`*Observações:* ${generalNotes.trim()}`);
+    }
+
+    const message = encodeURIComponent(lines.join("\n"));
+    const targetUrl = rawNumber
+      ? `https://wa.me/${rawNumber}?text=${message}`
+      : `https://wa.me/?text=${message}`;
+    window.open(targetUrl, "_blank", "noopener,noreferrer");
+  }
+
+  const cleanWhatsApp = (store?.whatsapp_number || "").replace(/\D/g, "");
+  const instagramClean = (store?.instagram_handle || "").replace(/^@/, "");
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F6F8FC] text-[#0B1437]">
+      {/* Header Premium */}
+      <header className="sticky top-0 z-30 bg-[#0A143B]/95 backdrop-blur-md border-b border-white/10 shadow-lg shadow-[#0A143B]/10">
+        <div className="h-1 w-full kt-gradient" />
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-18 flex items-center justify-between gap-4">
+          <Link href="/" className="flex items-center gap-3 shrink-0 group">
+            <img
+              src="/logo-kt-artes.png"
+              alt={store?.store_name || "KT.artes"}
+              width={140}
+              height={48}
+              className="h-11 sm:h-12 w-auto object-contain drop-shadow-[0_4px_12px_rgba(0,149,255,0.35)] transition-transform duration-200 group-hover:scale-105"
+            />
+          </Link>
+
+          <div className="flex-1 max-w-lg hidden md:block">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar canecas, papelaria, brindes personalizados..."
+                className="w-full pl-11 pr-4 py-2.5 text-sm rounded-full bg-white/10 text-white placeholder:text-slate-300/70 border border-white/15 focus:outline-none focus:border-[#38BDF8] focus:bg-white/15 transition"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <Link
+              href="/admin"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:text-white rounded-xl hover:bg-white/10 border border-transparent hover:border-white/15 transition"
+            >
+              <Lock className="w-3.5 h-3.5 text-[#38BDF8]" />
+              <span className="hidden sm:inline">Painel Admin</span>
+            </Link>
+
+            <button
+              onClick={() => setCartOpen(true)}
+              className="relative inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-full kt-gradient kt-gradient-hover text-white text-sm font-bold shadow-lg shadow-[#EC2D94]/25 transition cursor-pointer"
+            >
+              <ShoppingBag className="w-4 h-4" />
+              <span>Carrinho</span>
+              {cartCount > 0 && (
+                <span className="ml-0.5 px-2 py-0.5 text-xs rounded-full bg-white text-[#0A143B] font-extrabold shadow-xs">
+                  {cartCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Hero Premium */}
+      <section className="kt-hero-bg text-white relative overflow-hidden">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 sm:py-20 grid lg:grid-cols-12 gap-10 items-center relative z-10">
+          <div className="lg:col-span-7 space-y-6">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-sky-200 text-xs font-semibold backdrop-blur-xs">
+              <Sparkles className="w-3.5 h-3.5 text-[#FF79C6]" />
+              Personalização exclusiva &amp; serviços gráficos sob encomenda
+            </div>
+
+            <div className="space-y-3">
+              <img
+                src="/logo-kt-artes.png"
+                alt="KT.artes"
+                width={260}
+                height={96}
+                className="h-20 sm:h-24 w-auto object-contain drop-shadow-[0_12px_30px_rgba(236,45,148,0.35)]"
+              />
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-[1.12]">
+                Sua ideia ganha vida com{" "}
+                <span className="kt-text-gradient">acabamento profissional</span>
+              </h1>
+            </div>
+
+            <p className="text-slate-200/90 text-base sm:text-lg max-w-2xl leading-relaxed">
+              {store?.about_text ||
+                "Criamos produtos personalizados, brindes e materiais gráficos com cores vibrantes, cuidado artesanal e atendimento direto pelo WhatsApp."}
+            </p>
+
+            <div className="flex flex-wrap gap-3.5 pt-1">
+              <a
+                href="#catalogo"
+                className="px-6 py-3 rounded-xl kt-gradient kt-gradient-hover text-white font-bold text-sm shadow-lg shadow-[#0095FF]/25 transition"
+              >
+                Explorar Catálogo
+              </a>
+              {cleanWhatsApp && (
+                <a
+                  href={`https://wa.me/${cleanWhatsApp}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-white font-semibold text-sm backdrop-blur-xs transition"
+                >
+                  <MessageCircle className="w-4 h-4 text-emerald-400" />
+                  Solicitar Orçamento no WhatsApp
+                </a>
+              )}
+            </div>
+          </div>
+
+          {/* Card glassmorphism */}
+          <div className="lg:col-span-5">
+            <div className="rounded-3xl p-[1px] kt-gradient shadow-2xl shadow-black/30">
+              <div className="rounded-3xl bg-[#0D1845]/95 backdrop-blur-xl p-6 sm:p-7 space-y-5">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-extrabold text-white text-lg">
+                    Como funciona seu pedido
+                  </h2>
+                  <span className="px-2.5 py-1 rounded-full bg-[#0095FF]/20 text-[#38BDF8] text-[11px] font-bold">
+                    Rápido e direto
+                  </span>
+                </div>
+
+                <ol className="space-y-4 text-sm text-slate-200">
+                  <li className="flex gap-3.5 items-start">
+                    <span className="w-7 h-7 rounded-xl bg-[#EC2D94]/25 border border-[#EC2D94]/50 text-[#FF88D1] text-xs font-extrabold flex items-center justify-center shrink-0">
+                      1
+                    </span>
+                    <div>
+                      <p className="font-bold text-white">Escolha seus produtos</p>
+                      <p className="text-xs text-slate-300/80 mt-0.5">
+                        Navegue pelas categorias e adicione os itens desejados ao carrinho.
+                      </p>
+                    </div>
+                  </li>
+                  <li className="flex gap-3.5 items-start">
+                    <span className="w-7 h-7 rounded-xl bg-[#7C3AED]/25 border border-[#7C3AED]/50 text-purple-300 text-xs font-extrabold flex items-center justify-center shrink-0">
+                      2
+                    </span>
+                    <div>
+                      <p className="font-bold text-white">Informe a personalização</p>
+                      <p className="text-xs text-slate-300/80 mt-0.5">
+                        Escreva o nome, tema, cores ou detalhes da arte direto no carrinho.
+                      </p>
+                    </div>
+                  </li>
+                  <li className="flex gap-3.5 items-start">
+                    <span className="w-7 h-7 rounded-xl bg-[#0095FF]/25 border border-[#0095FF]/50 text-[#4BE1FF] text-xs font-extrabold flex items-center justify-center shrink-0">
+                      3
+                    </span>
+                    <div>
+                      <p className="font-bold text-white">Envie pelo WhatsApp</p>
+                      <p className="text-xs text-slate-300/80 mt-0.5">
+                        Recebemos seu pedido pronto para aprovar a arte e iniciar a produção!
+                      </p>
+                    </div>
+                  </li>
+                </ol>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Barra de diferenciais */}
+      <section className="bg-white border-b border-slate-200/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {[
+            {
+              icon: Palette,
+              title: "Arte Personalizada",
+              desc: "Criada do seu jeito",
+              color: "text-[#EC2D94] bg-[#EC2D94]/10",
+            },
+            {
+              icon: Award,
+              title: "Acabamento Premium",
+              desc: "Cores vivas e duráveis",
+              color: "text-[#0095FF] bg-[#0095FF]/10",
+            },
+            {
+              icon: Clock,
+              title: "Produção Sob Encomenda",
+              desc: "Acompanhamento de perto",
+              color: "text-[#7C3AED] bg-[#7C3AED]/10",
+            },
+            {
+              icon: CheckCircle2,
+              title: "Atendimento Direto",
+              desc: "Agilidade via WhatsApp",
+              color: "text-emerald-600 bg-emerald-50",
+            },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <div key={item.title} className="flex items-center gap-3">
+                <div
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${item.color}`}
+                >
+                  <Icon className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold text-[#0B1437] truncate">
+                    {item.title}
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-slate-500 truncate">{item.desc}</p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Catálogo */}
+      <main id="catalogo" className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-12">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7">
+          <div>
+            <span className="text-xs font-extrabold uppercase tracking-wider text-[#0084FF]">
+              Vitrine Oficial
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0B1437] mt-0.5">
+              Catálogo de Produtos
+            </h2>
+            <p className="text-sm text-slate-500 mt-1">
+              {filteredProducts.length}{" "}
+              {filteredProducts.length === 1 ? "produto disponível" : "produtos disponíveis"}
+            </p>
+          </div>
+
+          {/* Busca mobile */}
+          <div className="relative md:hidden">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar produtos..."
+              className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-white border border-slate-200 focus:outline-none focus:border-[#0095FF]"
+            />
+          </div>
+        </div>
+
+        {/* Categorias */}
+        {categories.length > 0 && (
+          <div className="flex flex-wrap gap-2 mb-8">
+            {["Todas", ...categories].map((cat) => {
+              const active = selectedCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`px-4 py-2 rounded-full text-sm font-semibold transition cursor-pointer ${
+                    active
+                      ? "kt-gradient text-white shadow-md shadow-[#0095FF]/20"
+                      : "bg-white text-slate-700 border border-slate-200 hover:border-[#0095FF]/50 hover:text-[#0A143B]"
+                  }`}
+                >
+                  {cat}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {loading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div
+                key={i}
+                className="bg-white rounded-3xl border border-slate-200 overflow-hidden animate-pulse"
+              >
+                <div className="h-56 bg-slate-200" />
+                <div className="p-5 space-y-3">
+                  <div className="h-4 bg-slate-200 rounded w-3/4" />
+                  <div className="h-3 bg-slate-200 rounded w-full" />
+                  <div className="h-8 bg-slate-200 rounded w-1/2" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : error ? (
+          <div className="bg-rose-50 border border-rose-200 rounded-2xl p-6 text-rose-800 text-sm">
+            <p className="font-semibold mb-1">Erro ao carregar catálogo</p>
+            <p>{error}</p>
+          </div>
+        ) : filteredProducts.length === 0 ? (
+          <div className="bg-white border border-slate-200/90 rounded-3xl p-12 text-center shadow-xs">
+            <div className="w-16 h-16 rounded-2xl bg-[#0A143B]/5 flex items-center justify-center mx-auto mb-4">
+              <Package className="w-8 h-8 text-[#0095FF]" />
+            </div>
+            <h3 className="text-lg font-bold text-[#0B1437]">
+              {products.length === 0
+                ? "Nenhum produto publicado no catálogo ainda"
+                : "Nenhum produto encontrado para essa busca"}
+            </h3>
+            <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
+              {products.length === 0
+                ? "Acesse o Painel Administrativo para cadastrar e publicar os produtos da KT.artes."
+                : "Tente buscar por outro termo ou limpe os filtros de categoria."}
+            </p>
+            {products.length === 0 && (
+              <Link
+                href="/admin/produtos"
+                className="inline-flex items-center gap-2 mt-5 px-5 py-2.5 rounded-xl kt-gradient text-white text-sm font-bold shadow-md"
+              >
+                Cadastrar primeiro produto
+              </Link>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            {filteredProducts.map((product) => {
+              const imgUrl = resolveImageUrl(product.image_url);
+              return (
+                <article
+                  key={product.id}
+                  className="group bg-white rounded-3xl border border-slate-200/80 shadow-[0_6px_24px_rgba(10,20,59,0.05)] hover:shadow-[0_14px_34px_rgba(10,20,59,0.12)] hover:-translate-y-1 transition-all duration-200 overflow-hidden flex flex-col"
+                >
+                  <div
+                    onClick={() => openProductDetail(product)}
+                    className="relative h-56 bg-gradient-to-br from-[#0A143B]/5 via-[#EC2D94]/8 to-[#0095FF]/10 flex items-center justify-center overflow-hidden cursor-pointer"
+                  >
+                    {imgUrl ? (
+                      <img
+                        src={imgUrl}
+                        alt={product.name}
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div className="text-center px-6">
+                        <img
+                          src="/logo-kt-artes.png"
+                          alt="KT.artes"
+                          className="h-14 w-auto mx-auto opacity-85"
+                        />
+                      </div>
+                    )}
+                    <span className="absolute top-3.5 left-3.5 px-3 py-1 rounded-full bg-[#0A143B]/90 backdrop-blur-xs text-[11px] font-bold text-white shadow-sm">
+                      {product.category}
+                    </span>
+                    {product.is_customizable && (
+                      <span className="absolute bottom-3.5 left-3.5 px-2.5 py-0.5 rounded-full bg-white/95 text-[11px] font-extrabold text-[#EC2D94] shadow-sm">
+                        ✦ Personalizável
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="p-5 flex-1 flex flex-col">
+                    <button
+                      type="button"
+                      onClick={() => openProductDetail(product)}
+                      className="text-left font-bold text-[#0B1437] text-base leading-snug group-hover:text-[#0077E6] transition-colors cursor-pointer"
+                    >
+                      {product.name}
+                    </button>
+                    {product.description && (
+                      <p className="text-xs text-slate-500 mt-1.5 line-clamp-3 flex-1 leading-relaxed">
+                        {product.description}
+                      </p>
+                    )}
+                    <div className="mt-5 pt-4 border-t border-slate-100 flex items-end justify-between gap-2">
+                      <div>
+                        <span className="text-[11px] text-slate-400 block">
+                          Prazo: {product.production_days}{" "}
+                          {product.production_days === 1 ? "dia" : "dias"}
+                        </span>
+                        <span className="text-xl font-extrabold text-[#0A143B]">
+                          {formatBRL(product.price)}
+                        </span>
+                      </div>
+                      <button
+                        onClick={() => addToCart(product)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0A143B] hover:bg-[#EC2D94] text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Adicionar
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {/* Footer Institucional */}
+      <footer className="bg-[#070E2B] text-slate-300 mt-16 border-t border-white/10">
+        <div className="h-1 w-full kt-gradient" />
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid sm:grid-cols-2 lg:grid-cols-3 gap-10">
+          <div className="space-y-3">
+            <img
+              src="/logo-kt-artes.png"
+              alt={store?.store_name || "KT.artes"}
+              className="h-12 w-auto object-contain"
+            />
+            <p className="text-sm text-slate-400 leading-relaxed max-w-sm">
+              {store?.tagline || "Personalizados, serviços gráficos e produção sob encomenda."}
+            </p>
+          </div>
+
+          <div className="space-y-2.5 text-sm">
+            <h4 className="font-bold text-white mb-3">Atendimento &amp; Redes</h4>
+            {store?.whatsapp_number && (
+              <a
+                href={`https://wa.me/${cleanWhatsApp}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2.5 hover:text-[#38BDF8] transition"
+              >
+                <MessageCircle className="w-4 h-4 text-emerald-400" />
+                WhatsApp: {store.whatsapp_number}
+              </a>
+            )}
+            {store?.instagram_handle && (
+              <a
+                href={`https://instagram.com/${instagramClean}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2.5 hover:text-[#FF79C6] transition"
+              >
+                <Instagram className="w-4 h-4 text-[#EC2D94]" />
+                {store.instagram_handle}
+              </a>
+            )}
+            {store?.email && (
+              <div className="flex items-center gap-2.5 text-slate-400">
+                <Mail className="w-4 h-4 text-[#38BDF8]" />
+                {store.email}
+              </div>
+            )}
+            {store?.address && (
+              <div className="flex items-center gap-2.5 text-slate-400">
+                <MapPin className="w-4 h-4 text-[#38BDF8]" />
+                {store.address}
+              </div>
+            )}
+          </div>
+
+          <div className="text-sm sm:text-right flex flex-col justify-between">
+            <div>
+              <Link
+                href="/admin"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-semibold transition"
+              >
+                <Lock className="w-3.5 h-3.5 text-[#38BDF8]" />
+                Acesso restrito ao administrador
+              </Link>
+            </div>
+            <p className="text-xs text-slate-500 mt-6">
+              © {new Date().getFullYear()} {store?.store_name || "KT.artes"}. Todos os direitos
+              reservados.
+            </p>
+          </div>
+        </div>
+      </footer>
+
+      {/* Botão flutuante de WhatsApp */}
+      {cleanWhatsApp && !cartOpen && (
+        <a
+          href={`https://wa.me/${cleanWhatsApp}?text=${encodeURIComponent(
+            `Olá, ${store?.store_name || "KT.artes"}! Vim pelo site e gostaria de tirar uma dúvida.`
+          )}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Atendimento no WhatsApp"
+          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 px-4 py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-xl shadow-emerald-900/25 transition hover:scale-105"
+        >
+          <MessageCircle className="w-5 h-5" />
+          <span className="hidden sm:inline">Fale no WhatsApp</span>
+        </a>
+      )}
+
+      {/* Modal de Detalhes do Produto */}
+      {selectedProduct && (
+        <div
+          onClick={() => setSelectedProduct(null)}
+          className="fixed inset-0 z-50 bg-[#070E2B]/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden my-8"
+          >
+            <div className="grid md:grid-cols-2">
+              <div className="relative min-h-64 bg-gradient-to-br from-[#0A143B]/5 via-[#EC2D94]/10 to-[#0095FF]/10 flex items-center justify-center">
+                {resolveImageUrl(selectedProduct.image_url) ? (
+                  <img
+                    src={resolveImageUrl(selectedProduct.image_url) || ""}
+                    alt={selectedProduct.name}
+                    className="w-full h-full object-cover max-h-96"
+                  />
+                ) : (
+                  <img
+                    src="/logo-kt-artes.png"
+                    alt="KT.artes"
+                    className="h-16 w-auto opacity-85"
+                  />
+                )}
+                <span className="absolute top-3.5 left-3.5 px-3 py-1 rounded-full bg-[#0A143B]/90 text-xs font-bold text-white">
+                  {selectedProduct.category}
+                </span>
+              </div>
+
+              <div className="p-6 flex flex-col justify-between space-y-4">
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-xl font-extrabold text-[#0B1437] leading-snug">
+                      {selectedProduct.name}
+                    </h3>
+                    <button
+                      onClick={() => setSelectedProduct(null)}
+                      className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 cursor-pointer"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-2xl font-extrabold text-[#0A143B]">
+                      {formatBRL(selectedProduct.price)}
+                    </span>
+                    {selectedProduct.is_customizable && (
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#EC2D94]/10 text-[#EC2D94] text-xs font-bold">
+                        ✦ Personalizável
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-slate-500">
+                    Prazo estimado de produção:{" "}
+                    <strong className="text-slate-700">
+                      {selectedProduct.production_days}{" "}
+                      {selectedProduct.production_days === 1 ? "dia" : "dias"}
+                    </strong>
+                  </p>
+
+                  {selectedProduct.description && (
+                    <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">
+                      {selectedProduct.description}
+                    </p>
+                  )}
+
+                  <div className="pt-2 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-700">Quantidade</span>
+                      <div className="inline-flex items-center border border-slate-200 rounded-xl">
+                        <button
+                          type="button"
+                          onClick={() => setDetailQty((q) => Math.max(1, q - 1))}
+                          className="p-2 hover:bg-slate-100 rounded-l-xl cursor-pointer"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="px-4 text-sm font-bold">{detailQty}</span>
+                        <button
+                          type="button"
+                          onClick={() => setDetailQty((q) => q + 1)}
+                          className="p-2 hover:bg-slate-100 rounded-r-xl cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {selectedProduct.is_customizable && (
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Detalhes da personalização (opcional)
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={detailNote}
+                          onChange={(e) => setDetailNote(e.target.value)}
+                          placeholder="Ex: Nome na estampa, tema, cores desejadas..."
+                          className="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0095FF]"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    addToCart(selectedProduct, detailQty, detailNote);
+                    setSelectedProduct(null);
+                  }}
+                  className="w-full py-3 px-4 rounded-xl kt-gradient kt-gradient-hover text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <ShoppingBag className="w-4 h-4" />
+                  Adicionar ao carrinho ·{" "}
+                  {formatBRL(Number(selectedProduct.price) * detailQty)}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Drawer do Carrinho */}
+      {cartOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-[#070E2B]/60 backdrop-blur-xs">
+          <div className="w-full max-w-md bg-white h-full flex flex-col shadow-2xl">
+            <div className="px-5 py-4 bg-[#0A143B] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <ShoppingBag className="w-5 h-5 text-[#4BE1FF]" />
+                <h2 className="font-bold text-lg">Seu Carrinho</h2>
+              </div>
+              <button
+                onClick={() => setCartOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="h-1 w-full kt-gradient" />
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {cart.length === 0 ? (
+                <div className="text-center py-14 text-slate-400">
+                  <ShoppingBag className="w-12 h-12 mx-auto mb-3 opacity-35 text-[#0095FF]" />
+                  <p className="font-bold text-slate-700">Seu carrinho está vazio</p>
+                  <p className="text-xs mt-1">
+                    Adicione produtos do catálogo para enviar seu pedido pelo WhatsApp.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {cart.map((item) => (
+                    <div
+                      key={item.product.id}
+                      className="border border-slate-200 rounded-2xl p-3.5 space-y-2.5 bg-slate-50/40"
+                    >
+                      <div className="flex justify-between gap-2">
+                        <div>
+                          <p className="font-bold text-sm text-[#0B1437]">
+                            {item.product.name}
+                          </p>
+                          <p className="text-xs text-[#0077E6] font-bold">
+                            {formatBRL(item.product.price)} cada
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => removeFromCart(item.product.id)}
+                          className="text-slate-400 hover:text-[#EC2D94] p-1 cursor-pointer"
+                          title="Remover"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <div className="inline-flex items-center bg-white border border-slate-200 rounded-xl">
+                          <button
+                            onClick={() => updateQuantity(item.product.id, -1)}
+                            className="p-1.5 hover:bg-slate-100 rounded-l-xl cursor-pointer"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="px-3 text-sm font-bold">{item.quantity}</span>
+                          <button
+                            onClick={() => updateQuantity(item.product.id, 1)}
+                            className="p-1.5 hover:bg-slate-100 rounded-r-xl cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <span className="text-sm font-extrabold text-[#0B1437]">
+                          {formatBRL(Number(item.product.price) * item.quantity)}
+                        </span>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={item.customNote}
+                        onChange={(e) => updateCustomNote(item.product.id, e.target.value)}
+                        placeholder="Detalhes da personalização (nome, cor, tema...)"
+                        className="w-full text-xs px-3 py-2 rounded-xl bg-white border border-slate-200 focus:outline-none focus:border-[#0095FF]"
+                      />
+                    </div>
+                  ))}
+
+                  <div className="pt-2 space-y-2.5 border-t border-slate-200">
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 block mb-1">
+                        Seu nome (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        placeholder="Como podemos te chamar?"
+                        className="w-full text-sm px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0095FF]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 block mb-1">
+                        Observações gerais (prazo desejado, entrega...)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={generalNotes}
+                        onChange={(e) => setGeneralNotes(e.target.value)}
+                        placeholder="Ex: Preciso para sexta-feira"
+                        className="w-full text-sm px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0095FF]"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {cart.length > 0 && (
+              <div className="p-5 border-t border-slate-200 bg-slate-50 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-slate-600 font-semibold">Total estimado</span>
+                  <span className="text-xl font-extrabold text-[#0A143B]">
+                    {formatBRL(cartTotal)}
+                  </span>
+                </div>
+                <button
+                  onClick={handleSendWhatsApp}
+                  className="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md transition cursor-pointer"
+                >
+                  <MessageCircle className="w-5 h-5" />
+                  Enviar pedido pelo WhatsApp
+                </button>
+                <button
+                  onClick={() => setCart([])}
+                  className="w-full py-1.5 text-xs text-slate-500 hover:text-[#EC2D94] font-medium cursor-pointer"
+                >
+                  Limpar carrinho
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

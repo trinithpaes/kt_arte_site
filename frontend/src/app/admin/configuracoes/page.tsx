@@ -1,0 +1,266 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import { KeyRound, Save, Store, X } from "lucide-react";
+import { apiFetch } from "@/lib/api";
+import type { StoreSettings } from "@/types";
+
+export default function SettingsPage() {
+  const [storeName, setStoreName] = useState("KT.artes");
+  const [tagline, setTagline] = useState("");
+  const [whatsappNumber, setWhatsappNumber] = useState("");
+  const [instagramHandle, setInstagramHandle] = useState("");
+  const [email, setEmail] = useState("");
+  const [address, setAddress] = useState("");
+  const [aboutText, setAboutText] = useState("");
+
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+
+  const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  useEffect(() => {
+    apiFetch<StoreSettings>("/api/v1/store/info", { auth: false })
+      .then((s) => {
+        setStoreName(s.store_name);
+        setTagline(s.tagline);
+        setWhatsappNumber(s.whatsapp_number);
+        setInstagramHandle(s.instagram_handle);
+        setEmail(s.email);
+        setAddress(s.address);
+        setAboutText(s.about_text);
+      })
+      .catch(() => {});
+  }, []);
+
+  async function handleSaveStore(e: FormEvent) {
+    e.preventDefault();
+    setFeedback(null);
+    try {
+      await apiFetch("/api/v1/settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          store_name: storeName,
+          tagline,
+          whatsapp_number: whatsappNumber,
+          instagram_handle: instagramHandle,
+          email,
+          address,
+          about_text: aboutText,
+        }),
+      });
+      setFeedback({
+        type: "ok",
+        text: "Configurações da loja salvas! A loja virtual e os PDFs já estão atualizados.",
+      });
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof Error ? err.message : "Erro ao salvar configurações.",
+      });
+    }
+  }
+
+  async function handleChangePassword(e: FormEvent) {
+    e.preventDefault();
+    setFeedback(null);
+    if (newPassword !== confirmPassword) {
+      setFeedback({ type: "err", text: "A confirmação da nova senha não confere." });
+      return;
+    }
+    try {
+      await apiFetch("/api/v1/auth/password", {
+        method: "PATCH",
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword,
+        }),
+      });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setFeedback({ type: "ok", text: "Senha do administrador alterada com sucesso!" });
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof Error ? err.message : "Erro ao alterar senha.",
+      });
+    }
+  }
+
+  return (
+    <div className="space-y-6 max-w-4xl">
+      <div>
+        <h1 className="text-2xl font-extrabold text-slate-900">Configurações</h1>
+        <p className="text-sm text-slate-500">
+          Identidade da KT.artes na loja virtual, número de WhatsApp para pedidos e segurança
+        </p>
+      </div>
+
+      {feedback && (
+        <div
+          className={`p-3.5 rounded-xl text-sm border flex items-center justify-between ${
+            feedback.type === "ok"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-rose-50 border-rose-200 text-rose-700"
+          }`}
+        >
+          <span>{feedback.text}</span>
+          <button onClick={() => setFeedback(null)} className="cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
+        <h2 className="font-bold text-slate-900 mb-4 flex items-center gap-2">
+          <Store className="w-5 h-5 text-[#0077E6]" />
+          Dados da Loja Virtual &amp; PDFs de Orçamento
+        </h2>
+
+        <form onSubmit={handleSaveStore} className="space-y-4">
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Nome da loja *
+              </label>
+              <input
+                required
+                value={storeName}
+                onChange={(e) => setStoreName(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                WhatsApp (com DDI + DDD, ex: 5511999999999)
+              </label>
+              <input
+                value={whatsappNumber}
+                onChange={(e) => setWhatsappNumber(e.target.value)}
+                placeholder="5511999999999"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Slogan</label>
+            <input
+              value={tagline}
+              onChange={(e) => setTagline(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+            />
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Instagram</label>
+              <input
+                value={instagramHandle}
+                onChange={(e) => setInstagramHandle(e.target.value)}
+                placeholder="@kt.artes"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">E-mail</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Endereço</label>
+            <input
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="Cidade / Bairro / Rua (opcional)"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Texto de apresentação da loja
+            </label>
+            <textarea
+              rows={3}
+              value={aboutText}
+              onChange={(e) => setAboutText(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl kt-gradient kt-gradient-hover shadow-sm text-white text-sm font-bold cursor-pointer"
+          >
+            <Save className="w-4 h-4" />
+            Salvar Dados da Loja
+          </button>
+        </form>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs">
+        <h2 className="font-bold text-slate-900 mb-4 flex items-center gap-2">
+          <KeyRound className="w-5 h-5 text-[#0077E6]" />
+          Alterar Senha do Administrador
+        </h2>
+        <form onSubmit={handleChangePassword} className="grid sm:grid-cols-3 gap-4 items-end">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Senha atual *
+            </label>
+            <input
+              type="password"
+              required
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Nova senha (mín. 6) *
+            </label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Confirmar nova senha *
+            </label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+            />
+          </div>
+          <div className="sm:col-span-3">
+            <button
+              type="submit"
+              className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold cursor-pointer"
+            >
+              Atualizar Senha
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
