@@ -92,27 +92,48 @@ export default function ReportsPage() {
         <p className="text-sm text-slate-500">Gerando relatórios...</p>
       ) : data ? (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
               <p className="text-xs font-semibold text-slate-500 uppercase">
-                Faturamento (Vendas Pagas)
+                Faturamento Recebido
               </p>
               <p className="text-2xl font-extrabold text-emerald-700 mt-1">
                 {formatBRL(data.total_revenue)}
               </p>
+              <p className="text-xs text-slate-500 mt-1">
+                {data.sales_count} vendas · Ticket médio {formatBRL(data.average_ticket)}
+              </p>
             </div>
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
               <p className="text-xs font-semibold text-slate-500 uppercase">
-                Quantidade de Vendas
+                Custo de Produção
               </p>
-              <p className="text-2xl font-extrabold text-slate-900 mt-1">
-                {data.sales_count}
+              <p className="text-2xl font-extrabold text-amber-700 mt-1">
+                {formatBRL(data.effective_cost)}
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Consumido em OP: {formatBRL(data.production_consumed_cost)} · Ficha:{" "}
+                {formatBRL(data.estimated_recipe_cost)}
               </p>
             </div>
             <div className="bg-white rounded-2xl border border-slate-200 p-5">
-              <p className="text-xs font-semibold text-slate-500 uppercase">Ticket Médio</p>
-              <p className="text-2xl font-extrabold text-[#0077E6] mt-1">
-                {formatBRL(data.average_ticket)}
+              <p className="text-xs font-semibold text-slate-500 uppercase">
+                Lucro Estimado &amp; Margem
+              </p>
+              <p
+                className={`text-2xl font-extrabold mt-1 ${
+                  data.estimated_profit < 0 ? "text-rose-700" : "text-[#0077E6]"
+                }`}
+              >
+                {formatBRL(data.estimated_profit)}
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Margem média:{" "}
+                <strong>
+                  {data.profit_margin_percent !== null
+                    ? `${data.profit_margin_percent.toFixed(1)}%`
+                    : "—"}
+                </strong>
               </p>
             </div>
           </div>
@@ -134,7 +155,8 @@ export default function ReportsPage() {
                     <tr>
                       <th className="pb-2">Item</th>
                       <th className="pb-2 text-right">Qtd</th>
-                      <th className="pb-2 text-right">Faturamento</th>
+                      <th className="pb-2 text-right">Receita</th>
+                      <th className="pb-2 text-right">Lucro Est.</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -146,6 +168,13 @@ export default function ReportsPage() {
                         </td>
                         <td className="py-2.5 text-right font-bold text-slate-900">
                           {formatBRL(p.total_revenue)}
+                        </td>
+                        <td
+                          className={`py-2.5 text-right font-bold ${
+                            p.estimated_profit < 0 ? "text-rose-700" : "text-emerald-700"
+                          }`}
+                        >
+                          {formatBRL(p.estimated_profit)}
                         </td>
                       </tr>
                     ))}

@@ -234,10 +234,45 @@ class ProductionOrderResponse(BaseModel):
     description: str | None
     status: str
     due_date: date | None
+    recipe_applied_at: datetime | None = None
     notes: str | None
     consumed_materials: list[ConsumedMaterialItem] = []
     created_at: datetime
     updated_at: datetime
+
+
+class RecipePreviewItem(BaseModel):
+    raw_material_id: uuid.UUID
+    raw_material_name: str
+    unit: str
+    required_quantity: Decimal
+    current_stock: Decimal
+    has_enough_stock: bool
+    missing_quantity: Decimal
+
+
+class RecipePreviewResponse(BaseModel):
+    order_id: uuid.UUID
+    already_applied: bool
+    recipe_applied_at: datetime | None = None
+    source_description: str
+    items: list[RecipePreviewItem] = []
+    can_apply_all: bool = True
+
+
+class ApplyRecipeItemInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    raw_material_id: uuid.UUID
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
+
+
+class ApplyRecipeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[ApplyRecipeItemInput] = Field(min_length=1)
+    notes: str | None = Field(default=None, max_length=300)
+    allow_reapply: bool = False
 
 
 class CashRegisterOpenRequest(BaseModel):

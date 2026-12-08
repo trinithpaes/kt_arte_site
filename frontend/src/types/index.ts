@@ -45,12 +45,31 @@ export interface StockMovement {
   created_at: string;
 }
 
+export interface ProductMaterial {
+  id: string;
+  raw_material_id: string;
+  raw_material_name: string;
+  unit: string;
+  quantity: string;
+  unit_cost: string | null;
+  line_cost: string;
+  missing_cost: boolean;
+}
+
 export interface Product {
   id: string;
   name: string;
   category: string;
   description: string | null;
   price: string;
+  extra_cost?: string;
+  materials_cost?: string;
+  unit_cost?: string;
+  profit_amount?: string;
+  profit_margin_percent?: string | null;
+  has_incomplete_cost?: boolean;
+  missing_cost_materials?: string[];
+  recipe_items?: ProductMaterial[];
   image_url: string | null;
   is_customizable: boolean;
   production_days: number;
@@ -160,10 +179,30 @@ export interface ProductionOrder {
   description: string | null;
   status: string;
   due_date: string | null;
+  recipe_applied_at: string | null;
   notes: string | null;
   consumed_materials: ConsumedMaterial[];
   created_at: string;
   updated_at: string;
+}
+
+export interface RecipePreviewItem {
+  raw_material_id: string;
+  raw_material_name: string;
+  unit: string;
+  required_quantity: string;
+  current_stock: string;
+  has_enough_stock: boolean;
+  missing_quantity: string;
+}
+
+export interface RecipePreview {
+  order_id: string;
+  already_applied: boolean;
+  recipe_applied_at: string | null;
+  source_description: string;
+  items: RecipePreviewItem[];
+  can_apply_all: boolean;
 }
 
 export interface CashMovement {
@@ -236,9 +275,20 @@ export interface ReportsOverview {
   total_revenue: number;
   sales_count: number;
   average_ticket: number;
+  estimated_recipe_cost: number;
+  production_consumed_cost: number;
+  effective_cost: number;
+  estimated_profit: number;
+  profit_margin_percent: number | null;
   by_channel: { channel: string; count: number; total: number }[];
   by_payment_method: { payment_method: string; count: number; total: number }[];
-  top_products: { description: string; quantity: number; total_revenue: number }[];
+  top_products: {
+    description: string;
+    quantity: number;
+    total_revenue: number;
+    estimated_cost: number;
+    estimated_profit: number;
+  }[];
   top_customers: { customer_name: string; orders_count: number; total_spent: number }[];
   daily_revenue: { date: string; count: number; total: number }[];
 }

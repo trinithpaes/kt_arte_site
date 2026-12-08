@@ -1,14 +1,38 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { Boxes, Calendar, Plus, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Boxes,
+  Calendar,
+  CheckCircle2,
+  Layers,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { PRODUCTION_STATUS_LABELS, formatDate, formatQty } from "@/lib/format";
-import type { Customer, ProductionOrder, RawMaterial } from "@/types";
+import type {
+  Customer,
+  Product,
+  ProductionOrder,
+  RawMaterial,
+  RecipePreview,
+} from "@/types";
+
+interface RecipeApplyDraft {
+  raw_material_id: string;
+  raw_material_name: string;
+  unit: string;
+  quantity: string;
+  current_stock: number;
+}
 
 export default function ProductionPage() {
   const [orders, setOrders] = useState<ProductionOrder[]>([]);
   const [materials, setMaterials] = useState<RawMaterial[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(true);
@@ -22,23 +46,35 @@ export default function ProductionPage() {
   const [description, setDescription] = useState("");
   const [dueDate, setDueDate] = useState("");
 
-  // Consumir Matéria-Prima
+  // Consumir Matéria-Prima avulsa
   const [consumeModal, setConsumeModal] = useState<ProductionOrder | null>(null);
   const [materialId, setMaterialId] = useState("");
   const [qty, setQty] = useState("");
   const [consumeNotes, setConsumeNotes] = useState("");
 
+  // Modal Aplicar Ficha Técnica (1 clique com conferência)
+  const [recipeModal, setRecipeModal] = useState<ProductionOrder | null>(null);
+  const [recipePreview, setRecipePreview] = useState<RecipePreview | null>(null);
+  const [recipeDraft, setRecipeDraft] = useState<RecipeApplyDraft[]>([]);
+  const [recipeLoading, setRecipeLoading] = useState(false);
+  const [manualProductId, setManualProductId] = useState("");
+  const [manualProductQty, setManualProductQty] = useState("1");
+  const [recipeNotes, setRecipeNotes] = useState("");
+  const [allowReapply, setAllowReapply] = useState(false);
+
   async function loadAll() {
     setLoading(true);
     try {
       const qs = statusFilter ? `?status=${statusFilter}` : "";
-      const [oData, mData, cData] = await Promise.all([
+      const [oData, mData, pData, cData] = await Promise.all([
         apiFetch<ProductionOrder[]>(`/api/v1/production${qs}`),
         apiFetch<RawMaterial[]>("/api/v1/materials"),
+        apiFetch<Product[]>("/api/v1/products"),
         apiFetch<Customer[]>("/api/v1/customers"),
       ]);
       setOrders(oData);
       setMaterials(mData);
+      setProducts(pData);
       setCustomers(cData);
     } catch (err) {
       setFeedback({
@@ -53,6 +89,79 @@ export default function ProductionPage() {
   useEffect(() => {
     loadAll();
   }, [statusFilter]);
+
+  async function openRecipeModal(order: ProductionOrder) {
+    setRecipeModal(order);
+    setRecipePreview(null);
+    setRecipeDraft([]);
+    setManualProductId("");
+    setManualProductQty("1");
+    setRecipeNotes("");
+    setAllowReapply(false);
+    await fetchRecipePreview(order.id);
+  }
+
+  async function fetchRecipePreview(orderId: string, prodId?: string, prodQty?: string) {
+    setRecipeLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      if (prodId) {
+        qs.set("product_id", prodId);
+        qs.set("quantity", prodQty || "1");
+      }
+      const queryStr = qs.toString() ? `?${qs.toString()}` : "";
+      const preview = await apiFetch<RecipePreview>(
+        `/api/v1/production/${orderId}/recipe-preview${queryStr}`
+      );
+      setRecipePreview(preview);
+      setRecipeDraft(
+        preview.items.map((item) => ({
+          raw_material_id: item.raw_material_id,
+          raw_material_name: item.raw_material_name,
+          unit: item.unit,
+          quantity: String(Number(item.required_quantity)),
+          current_stock: Number(item.current_stock),
+        }))
+      );
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof Error ? err.message : "Erro ao carregar ficha técnica.",
+      });
+    } finally {
+      setRecipeLoading(false);
+    }
+  }
+
+  async function handleApplyRecipe(e: FormEvent) {
+    e.preventDefault();
+    if (!recipeModal || recipeDraft.length === 0) return;
+    setFeedback(null);
+    try {
+      await apiFetch(`/api/v1/production/${recipeModal.id}/apply-recipe`, {
+        method: "POST",
+        body: JSON.stringify({
+          items: recipeDraft.map((item) => ({
+            raw_material_id: item.raw_material_id,
+            quantity: Number(item.quantity),
+          })),
+          notes: recipeNotes.trim() || null,
+          allow_reapply: allowReapply,
+        }),
+      });
+      setRecipeModal(null);
+      setFeedback({
+        type: "ok",
+        text: "Ficha técnica aplicada! Todos os insumos foram debitados do estoque.",
+      });
+      await loadAll();
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof Error ? err.message : "Erro ao aplicar ficha técnica.",
+      });
+    }
+  }
 
   async function handleCreateOrder(e: FormEvent) {
     e.preventDefault();
@@ -119,6 +228,11 @@ export default function ProductionPage() {
     }
   }
 
+  const productsWithRecipe = products.filter((p) => (p.recipe_items?.length || 0) > 0);
+  const hasAnyShortage = recipeDraft.some(
+    (item) => Number(item.quantity || 0) > item.current_stock
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -127,7 +241,7 @@ export default function ProductionPage() {
             Controle de Produção
           </h1>
           <p className="text-sm text-slate-500">
-            Acompanhe pedidos personalizados e registre o consumo real de matérias-primas
+            Acompanhe pedidos personalizados e baixe os insumos pela ficha técnica em 1 clique
           </p>
         </div>
         <button
@@ -204,15 +318,26 @@ export default function ProductionPage() {
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <span className="font-mono text-xs font-bold text-[#0077E6]">
-                        OP #{String(order.order_number).padStart(4, "0")}
-                      </span>
-                      <h3 className="font-bold text-slate-900 text-base">{order.title}</h3>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-xs font-bold text-[#0077E6]">
+                          OP #{String(order.order_number).padStart(4, "0")}
+                        </span>
+                        {order.recipe_applied_at && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                            <CheckCircle2 className="w-3 h-3" /> Ficha aplicada
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="font-bold text-slate-900 text-base mt-0.5">
+                        {order.title}
+                      </h3>
                       <p className="text-xs text-slate-600">
                         Cliente: <strong>{order.customer_name}</strong>
                       </p>
                     </div>
-                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold shrink-0 ${st.color}`}>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-xs font-semibold shrink-0 ${st.color}`}
+                    >
                       {st.label}
                     </span>
                   </div>
@@ -242,10 +367,10 @@ export default function ProductionPage() {
                         {order.consumed_materials.map((cm) => (
                           <li
                             key={cm.movement_id}
-                            className="text-xs flex justify-between bg-amber-50/70 px-2.5 py-1 rounded-lg"
+                            className="text-xs flex justify-between bg-sky-50/70 px-2.5 py-1 rounded-lg"
                           >
                             <span className="text-slate-800">{cm.raw_material_name}</span>
-                            <strong className="text-amber-900">
+                            <strong className="text-[#0A143B]">
                               {formatQty(cm.quantity)} {cm.unit}
                             </strong>
                           </li>
@@ -268,22 +393,235 @@ export default function ProductionPage() {
                     <option value="cancelled">Cancelado</option>
                   </select>
 
-                  <button
-                    onClick={() => {
-                      setConsumeModal(order);
-                      setMaterialId(materials[0]?.id || "");
-                      setQty("");
-                      setConsumeNotes("");
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer"
-                  >
-                    <Boxes className="w-3.5 h-3.5" />
-                    Consumir Material
-                  </button>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      onClick={() => openRecipeModal(order)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0A143B] hover:bg-[#13225C] text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Layers className="w-3.5 h-3.5 text-[#4BE1FF]" />
+                      Aplicar Ficha Técnica
+                    </button>
+                    <button
+                      onClick={() => {
+                        setConsumeModal(order);
+                        setMaterialId(materials[0]?.id || "");
+                        setQty("");
+                        setConsumeNotes("");
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Boxes className="w-3.5 h-3.5" />
+                      Avulso
+                    </button>
+                  </div>
                 </div>
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Modal Aplicar Ficha Técnica (1 clique com conferência) */}
+      {recipeModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-xl p-6 my-8">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Aplicar Ficha Técnica
+                </h2>
+                <p className="text-xs text-slate-500">
+                  OP #{String(recipeModal.order_number).padStart(4, "0")} — {recipeModal.title}
+                </p>
+              </div>
+              <button onClick={() => setRecipeModal(null)} className="cursor-pointer">
+                <X className="w-5 h-5 text-slate-400" />
+              </button>
+            </div>
+
+            {recipePreview?.already_applied && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-2 mb-4">
+                <div className="flex items-center gap-2 font-bold">
+                  <AlertTriangle className="w-4 h-4 text-amber-600" />
+                  A ficha técnica já foi aplicada nesta OP anteriormente.
+                </div>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allowReapply}
+                    onChange={(e) => setAllowReapply(e.target.checked)}
+                  />
+                  Confirmo que desejo debitar novamente estes materiais
+                </label>
+              </div>
+            )}
+
+            {/* Carregar ficha de produto específico (útil para OPs manuais ou extras) */}
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 mb-4 space-y-2">
+              <p className="text-[11px] font-bold uppercase text-slate-600">
+                {recipePreview?.source_description || "Carregar ficha de um produto"}
+              </p>
+              {productsWithRecipe.length > 0 && (
+                <div className="flex flex-wrap gap-2 items-center">
+                  <select
+                    value={manualProductId}
+                    onChange={(e) => setManualProductId(e.target.value)}
+                    className="flex-1 min-w-44 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                  >
+                    <option value="">Carregar ficha de outro produto...</option>
+                    {productsWithRecipe.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.recipe_items?.length} insumos)
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min="0.001"
+                    step="0.001"
+                    value={manualProductQty}
+                    onChange={(e) => setManualProductQty(e.target.value)}
+                    className="w-20 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs"
+                    placeholder="Qtd"
+                  />
+                  <button
+                    type="button"
+                    disabled={!manualProductId}
+                    onClick={() =>
+                      fetchRecipePreview(recipeModal.id, manualProductId, manualProductQty)
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-[#0A143B] text-white text-xs font-bold disabled:opacity-40 cursor-pointer"
+                  >
+                    Carregar
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {recipeLoading ? (
+              <p className="text-sm text-slate-500 py-6 text-center">
+                Calculando insumos necessários...
+              </p>
+            ) : recipeDraft.length === 0 ? (
+              <div className="py-6 text-center text-sm text-slate-500 space-y-1">
+                <p>Nenhum insumo encontrado na ficha técnica vinculada a esta OP.</p>
+                <p className="text-xs text-slate-400">
+                  Selecione um produto acima ou vincule matérias-primas no cadastro de Produtos.
+                </p>
+              </div>
+            ) : (
+              <form onSubmit={handleApplyRecipe} className="space-y-4">
+                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                  {recipeDraft.map((item, idx) => {
+                    const reqNum = Number(item.quantity || 0);
+                    const ok = reqNum <= item.current_stock;
+                    return (
+                      <div
+                        key={item.raw_material_id}
+                        className={`grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl border ${
+                          ok
+                            ? "bg-emerald-50/40 border-emerald-200"
+                            : "bg-rose-50 border-rose-300"
+                        }`}
+                      >
+                        <div className="col-span-6">
+                          <p className="text-xs font-bold text-slate-900">
+                            {item.raw_material_name}
+                          </p>
+                          <p className="text-[11px] text-slate-600">
+                            Saldo atual:{" "}
+                            <strong>
+                              {formatQty(item.current_stock)} {item.unit}
+                            </strong>
+                            {!ok && (
+                              <span className="text-rose-700 font-bold ml-1.5">
+                                (Falta {formatQty(reqNum - item.current_stock)} {item.unit})
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                        <div className="col-span-4">
+                          <input
+                            type="number"
+                            step="0.001"
+                            min="0.001"
+                            required
+                            value={item.quantity}
+                            onChange={(e) =>
+                              setRecipeDraft((prev) =>
+                                prev.map((r, i) =>
+                                  i === idx ? { ...r, quantity: e.target.value } : r
+                                )
+                              )
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                          />
+                        </div>
+                        <div className="col-span-1 text-[11px] text-slate-600 uppercase">
+                          {item.unit}
+                        </div>
+                        <div className="col-span-1 text-right">
+                          {recipeDraft.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRecipeDraft((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="p-1 text-rose-600 hover:bg-rose-100 rounded cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {hasAnyShortage && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Estoque insuficiente:</strong> a baixa é atômica (tudo ou nada).
+                      Dê entrada no estoque dos itens em vermelho ou ajuste as quantidades antes
+                      de confirmar.
+                    </span>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Observação da baixa (opcional)
+                  </label>
+                  <input
+                    value={recipeNotes}
+                    onChange={(e) => setRecipeNotes(e.target.value)}
+                    placeholder="Ex: Lote produção manhã, +1 folha de teste..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setRecipeModal(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 text-sm text-slate-600 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={
+                      hasAnyShortage || (recipePreview?.already_applied && !allowReapply)
+                    }
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-sm font-bold cursor-pointer"
+                  >
+                    Confirmar e Debitar Estoque
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         </div>
       )}
 
@@ -384,13 +722,13 @@ export default function ProductionPage() {
         </div>
       )}
 
-      {/* Modal Consumir Material */}
+      {/* Modal Consumir Material Avulso */}
       {consumeModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
             <div className="flex items-center justify-between mb-3">
               <div>
-                <h2 className="text-lg font-bold">Registrar Consumo de Material</h2>
+                <h2 className="text-lg font-bold">Registrar Consumo Avulso</h2>
                 <p className="text-xs text-slate-500">
                   OP #{String(consumeModal.order_number).padStart(4, "0")} — {consumeModal.title}
                 </p>

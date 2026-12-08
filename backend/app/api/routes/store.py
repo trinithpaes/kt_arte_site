@@ -8,7 +8,7 @@ from app.models.product import Product
 from app.models.store_settings import StoreSettings
 from app.models.user import User
 from app.schemas.auth import StoreSettingsResponse, StoreSettingsUpdate
-from app.schemas.catalog import ProductResponse
+from app.schemas.catalog import PublicProductResponse
 from app.services.bootstrap_service import ensure_initial_data
 
 router = APIRouter(tags=["Loja Pública e Configurações"])
@@ -23,7 +23,7 @@ def get_store_info(db: Session = Depends(get_db)):
     return store
 
 
-@router.get("/store/products", response_model=list[ProductResponse])
+@router.get("/store/products", response_model=list[PublicProductResponse])
 def list_public_products(
     search: str | None = Query(default=None),
     category: str | None = Query(default=None),

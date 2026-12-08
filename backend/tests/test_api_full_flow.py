@@ -376,3 +376,174 @@ def test_partial_payment_signal_and_final_settlement(client, auth_headers):
     assert dash2["revenue_today"] == 200.0
     assert dash2["pending_sales_total"] == 0.0
 
+
+def test_product_recipe_cost_margin_and_atomic_production_deduction(client, auth_headers):
+    # 1. Cadastrar 2 matérias-primas: uma com custo médio e outra sem custo ainda (e com saldo menor)
+    caneca = client.post(
+        "/api/v1/materials",
+        headers=auth_headers,
+        json={
+            "name": "Caneca Virgem 325ml",
+            "unit": "un",
+            "minimum_stock": "5",
+            "average_cost": "10.0000",
+            "initial_stock": "10",
+        },
+    ).json()
+
+    papel = client.post(
+        "/api/v1/materials",
+        headers=auth_headers,
+        json={
+            "name": "Folha Sublimática A4",
+            "unit": "folha",
+            "minimum_stock": "5",
+            "average_cost": None,
+            "initial_stock": "2",
+        },
+    ).json()
+
+    # 2. Cadastrar produto com ficha técnica (1 caneca + 1 folha) + R$ 2,00 de extra_cost, preço R$ 40,00
+    prod_resp = client.post(
+        "/api/v1/products",
+        headers=auth_headers,
+        json={
+            "name": "Caneca Premium KT",
+            "category": "Canecas",
+            "price": "40.00",
+            "extra_cost": "2.00",
+            "is_published": True,
+            "recipe_items": [
+                {"raw_material_id": caneca["id"], "quantity": "1"},
+                {"raw_material_id": papel["id"], "quantity": "1"},
+            ],
+        },
+    )
+    assert prod_resp.status_code == 201, prod_resp.text
+    prod = prod_resp.json()
+    assert prod["has_incomplete_cost"] is True
+    assert "Folha Sublimática A4" in prod["missing_cost_materials"]
+    assert Decimal(prod["materials_cost"]) == Decimal("10.00")
+    assert Decimal(prod["unit_cost"]) == Decimal("12.00")
+    assert Decimal(prod["profit_amount"]) == Decimal("28.00")
+    assert Decimal(prod["profit_margin_percent"]) == Decimal("70.0")
+
+    # Loja pública NÃO pode expor custo interno nem ficha técnica
+    public_prods = client.get("/api/v1/store/products").json()
+    assert len(public_prods) == 1
+    assert "unit_cost" not in public_prods[0]
+    assert "recipe_items" not in public_prods[0]
+
+    # 3. Informar custo médio do papel (R$ 1,00) -> custo unitário vira 10 + 1 + 2 = 13,00
+    client.patch(
+        f"/api/v1/materials/{papel['id']}",
+        headers=auth_headers,
+        json={"average_cost": "1.0000"},
+    )
+    prod_updated = client.get(f"/api/v1/products/{prod['id']}", headers=auth_headers).json()
+    assert prod_updated["has_incomplete_cost"] is False
+    assert Decimal(prod_updated["unit_cost"]) == Decimal("13.00")
+    assert Decimal(prod_updated["profit_amount"]) == Decimal("27.00")
+
+    # 4. Criar venda de 3 unidades com OP automática (precisará de 3 canecas e 3 folhas, mas só há 2 folhas!)
+    sale_resp = client.post(
+        "/api/v1/sales",
+        headers=auth_headers,
+        json={
+            "customer_name": "Ana Cliente",
+            "channel": "whatsapp",
+            "payment_method": "pix",
+            "status": "paid",
+            "create_production_order": True,
+            "items": [
+                {
+                    "product_id": prod["id"],
+                    "description": prod["name"],
+                    "quantity": "3",
+                    "unit_price": "40.00",
+                }
+            ],
+        },
+    )
+    assert sale_resp.status_code == 201, sale_resp.text
+
+    orders = client.get("/api/v1/production", headers=auth_headers).json()
+    assert len(orders) == 1
+    order = orders[0]
+
+    # 5. Preview deve mostrar que falta 1 folha e can_apply_all = False
+    preview = client.get(
+        f"/api/v1/production/{order['id']}/recipe-preview", headers=auth_headers
+    ).json()
+    assert preview["already_applied"] is False
+    assert preview["can_apply_all"] is False
+    assert len(preview["items"]) == 2
+
+    # 6. Tentar aplicar ficha sem estoque suficiente -> erro 400 e NENHUM material debitado (atômico!)
+    fail_apply = client.post(
+        f"/api/v1/production/{order['id']}/apply-recipe",
+        headers=auth_headers,
+        json={
+            "items": [
+                {"raw_material_id": caneca["id"], "quantity": "3"},
+                {"raw_material_id": papel["id"], "quantity": "3"},
+            ]
+        },
+    )
+    assert fail_apply.status_code == 400
+    assert Decimal(
+        client.get(f"/api/v1/materials/{caneca['id']}", headers=auth_headers).json()[
+            "current_stock"
+        ]
+    ) == Decimal("10.000")
+
+    # 7. Dar entrada de 5 folhas -> aplicar ficha técnica com sucesso
+    client.post(
+        f"/api/v1/materials/{papel['id']}/movements",
+        headers=auth_headers,
+        json={"movement_type": "entry", "quantity": "5", "unit_cost": "1.0000"},
+    )
+    ok_apply = client.post(
+        f"/api/v1/production/{order['id']}/apply-recipe",
+        headers=auth_headers,
+        json={
+            "items": [
+                {"raw_material_id": caneca["id"], "quantity": "3"},
+                {"raw_material_id": papel["id"], "quantity": "3"},
+            ]
+        },
+    )
+    assert ok_apply.status_code == 200, ok_apply.text
+    applied_order = ok_apply.json()
+    assert applied_order["recipe_applied_at"] is not None
+    assert len(applied_order["consumed_materials"]) == 2
+
+    # Saldos atualizados: 10 - 3 = 7 canecas; 2 + 5 - 3 = 4 folhas
+    assert Decimal(
+        client.get(f"/api/v1/materials/{caneca['id']}", headers=auth_headers).json()[
+            "current_stock"
+        ]
+    ) == Decimal("7.000")
+    assert Decimal(
+        client.get(f"/api/v1/materials/{papel['id']}", headers=auth_headers).json()[
+            "current_stock"
+        ]
+    ) == Decimal("4.000")
+
+    # 8. Reaplicar sem allow_reapply=True deve retornar 409 Conflict
+    dup_apply = client.post(
+        f"/api/v1/production/{order['id']}/apply-recipe",
+        headers=auth_headers,
+        json={"items": [{"raw_material_id": caneca["id"], "quantity": "1"}]},
+    )
+    assert dup_apply.status_code == 409
+
+    # 9. Relatório gerencial: faturamento = 120, custo consumido = 3*10 + 3*1 = 33, lucro = 87
+    overview = client.get("/api/v1/reports/overview", headers=auth_headers).json()
+    assert overview["total_revenue"] == 120.0
+    assert overview["production_consumed_cost"] == 33.0
+    assert overview["estimated_recipe_cost"] == 39.0
+    assert overview["estimated_profit"] == 87.0
+    assert overview["top_products"][0]["estimated_profit"] == 81.0
+
+

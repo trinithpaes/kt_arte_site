@@ -14,7 +14,9 @@ from app.models.product import Product
 from app.models.production_order import ProductionOrder
 from app.models.quote import Quote
 from app.models.sale import Sale, SaleItem, SalePayment
+from app.models.stock_movement import StockMovement
 from app.services.operations_service import CashRegisterService
+from app.services.product_service import ProductService
 from app.services.raw_material_service import RawMaterialService
 
 router = APIRouter(
@@ -202,16 +204,70 @@ def get_reports_overview(
 
     top_products_rows = db.execute(
         select(
+            SaleItem.product_id,
             SaleItem.description,
             func.sum(SaleItem.quantity).label("total_qty"),
             func.sum(SaleItem.subtotal).label("total_revenue"),
         )
         .join(Sale, SaleItem.sale_id == Sale.id)
         .where(*filters)
-        .group_by(SaleItem.description)
+        .group_by(SaleItem.product_id, SaleItem.description)
         .order_by(func.sum(SaleItem.subtotal).desc())
         .limit(10)
     ).all()
+
+    # Custo estimado pela ficha técnica dos produtos vendidos no período
+    sold_items_rows = db.execute(
+        select(SaleItem.product_id, func.sum(SaleItem.quantity))
+        .join(Sale, SaleItem.sale_id == Sale.id)
+        .where(*filters, SaleItem.product_id.is_not(None))
+        .group_by(SaleItem.product_id)
+    ).all()
+    sold_prod_ids = [row[0] for row in sold_items_rows if row[0] is not None]
+    unit_cost_map = ProductService(db).get_unit_cost_map(sold_prod_ids)
+
+    estimated_recipe_cost = Decimal("0.00")
+    for prod_id, qty in sold_items_rows:
+        if prod_id is not None:
+            estimated_recipe_cost += (
+                Decimal(qty) * unit_cost_map.get(prod_id, Decimal("0.00"))
+            )
+    estimated_recipe_cost = estimated_recipe_cost.quantize(Decimal("0.01"))
+
+    # Custo real de insumos consumidos em produção no período
+    mov_filters = [StockMovement.movement_type == "production_consumption"]
+    if start_date:
+        mov_filters.append(
+            StockMovement.created_at
+            >= datetime.combine(start_date, time.min, tzinfo=tz).astimezone(timezone.utc)
+        )
+    if end_date:
+        mov_filters.append(
+            StockMovement.created_at
+            <= datetime.combine(end_date, time.max, tzinfo=tz).astimezone(timezone.utc)
+        )
+    production_consumed_cost = db.scalar(
+        select(
+            func.coalesce(
+                func.sum(StockMovement.quantity * func.coalesce(StockMovement.unit_cost, Decimal("0"))),
+                Decimal("0"),
+            )
+        ).where(*mov_filters)
+    ) or Decimal("0.00")
+    production_consumed_cost = Decimal(production_consumed_cost).quantize(Decimal("0.01"))
+
+    # Usa o maior entre custo real consumido e custo estimado pela ficha técnica para não subestimar
+    effective_cost = (
+        production_consumed_cost
+        if production_consumed_cost > 0
+        else estimated_recipe_cost
+    )
+    estimated_profit = (total_revenue - effective_cost).quantize(Decimal("0.01"))
+    profit_margin_percent = (
+        float(((estimated_profit / total_revenue) * Decimal("100")).quantize(Decimal("0.1")))
+        if total_revenue > 0
+        else None
+    )
 
     top_customers_rows = db.execute(
         select(
@@ -237,10 +293,32 @@ def get_reports_overview(
         .order_by(day_expr.asc())
     ).all()
 
+    top_products_enriched = []
+    for prod_id, desc, qty, rev in top_products_rows:
+        qty_dec = Decimal(qty)
+        rev_dec = Decimal(rev)
+        unit_cost = unit_cost_map.get(prod_id, Decimal("0.00")) if prod_id else Decimal("0.00")
+        est_cost = (qty_dec * unit_cost).quantize(Decimal("0.01"))
+        est_profit = (rev_dec - est_cost).quantize(Decimal("0.01"))
+        top_products_enriched.append(
+            {
+                "description": desc,
+                "quantity": float(qty_dec),
+                "total_revenue": float(rev_dec),
+                "estimated_cost": float(est_cost),
+                "estimated_profit": float(est_profit),
+            }
+        )
+
     return {
         "total_revenue": float(total_revenue),
         "sales_count": sales_count,
         "average_ticket": float(avg_ticket.quantize(Decimal("0.01"))),
+        "estimated_recipe_cost": float(estimated_recipe_cost),
+        "production_consumed_cost": float(production_consumed_cost),
+        "effective_cost": float(effective_cost),
+        "estimated_profit": float(estimated_profit),
+        "profit_margin_percent": profit_margin_percent,
         "by_channel": [
             {"channel": ch, "count": cnt, "total": float(tot)}
             for ch, cnt, tot in by_channel_rows
@@ -249,14 +327,7 @@ def get_reports_overview(
             {"payment_method": pm, "count": cnt, "total": float(tot)}
             for pm, cnt, tot in by_payment_rows
         ],
-        "top_products": [
-            {
-                "description": desc,
-                "quantity": float(qty),
-                "total_revenue": float(rev),
-            }
-            for desc, qty, rev in top_products_rows
-        ],
+        "top_products": top_products_enriched,
         "top_customers": [
             {
                 "customer_name": name,

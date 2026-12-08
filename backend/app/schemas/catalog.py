@@ -5,6 +5,24 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
+class ProductMaterialInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    raw_material_id: uuid.UUID
+    quantity: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
+
+
+class ProductMaterialResponse(BaseModel):
+    id: uuid.UUID
+    raw_material_id: uuid.UUID
+    raw_material_name: str
+    unit: str
+    quantity: Decimal
+    unit_cost: Decimal | None
+    line_cost: Decimal
+    missing_cost: bool
+
+
 class ProductCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -12,10 +30,12 @@ class ProductCreate(BaseModel):
     category: str = Field(default="Personalizados", min_length=1, max_length=80)
     description: str | None = None
     price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
+    extra_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
     image_url: str | None = Field(default=None, max_length=500)
     is_customizable: bool = True
     production_days: int = Field(default=3, ge=0, le=365)
     is_published: bool = True
+    recipe_items: list[ProductMaterialInput] = Field(default_factory=list)
 
     @field_validator("name", "category")
     @classmethod
@@ -33,11 +53,13 @@ class ProductUpdate(BaseModel):
     category: str | None = Field(default=None, min_length=1, max_length=80)
     description: str | None = None
     price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    extra_cost: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
     image_url: str | None = Field(default=None, max_length=500)
     is_customizable: bool | None = None
     production_days: int | None = Field(default=None, ge=0, le=365)
     is_published: bool | None = None
     is_active: bool | None = None
+    recipe_items: list[ProductMaterialInput] | None = None
 
     @field_validator("name", "category")
     @classmethod
@@ -50,7 +72,7 @@ class ProductUpdate(BaseModel):
         return cleaned
 
 
-class ProductResponse(BaseModel):
+class PublicProductResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -63,9 +85,20 @@ class ProductResponse(BaseModel):
     production_days: int
     is_published: bool
     is_active: bool
-    has_sales: bool = False
     created_at: datetime
     updated_at: datetime
+
+
+class ProductResponse(PublicProductResponse):
+    extra_cost: Decimal = Decimal("0.00")
+    materials_cost: Decimal = Decimal("0.00")
+    unit_cost: Decimal = Decimal("0.00")
+    profit_amount: Decimal = Decimal("0.00")
+    profit_margin_percent: Decimal | None = None
+    has_incomplete_cost: bool = False
+    missing_cost_materials: list[str] = Field(default_factory=list)
+    recipe_items: list[ProductMaterialResponse] = Field(default_factory=list)
+    has_sales: bool = False
 
 
 class CustomerCreate(BaseModel):

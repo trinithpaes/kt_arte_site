@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
@@ -6,10 +7,12 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_admin
 from app.database.connection import get_db
 from app.schemas.operations import (
+    ApplyRecipeRequest,
     ProductionConsumeMaterialRequest,
     ProductionOrderCreate,
     ProductionOrderResponse,
     ProductionOrderUpdate,
+    RecipePreviewResponse,
 )
 from app.services.operations_service import ProductionService
 
@@ -53,3 +56,24 @@ def consume_material_in_production(
     db: Session = Depends(get_db),
 ):
     return ProductionService(db).consume_material(order_id, payload)
+
+
+@router.get("/{order_id}/recipe-preview", response_model=RecipePreviewResponse)
+def preview_production_recipe(
+    order_id: uuid.UUID,
+    product_id: uuid.UUID | None = Query(default=None),
+    quantity: Decimal = Query(default=Decimal("1"), gt=0),
+    db: Session = Depends(get_db),
+):
+    return ProductionService(db).preview_recipe(
+        order_id, product_id=product_id, quantity=quantity
+    )
+
+
+@router.post("/{order_id}/apply-recipe", response_model=ProductionOrderResponse)
+def apply_production_recipe(
+    order_id: uuid.UUID,
+    payload: ApplyRecipeRequest,
+    db: Session = Depends(get_db),
+):
+    return ProductionService(db).apply_recipe(order_id, payload)

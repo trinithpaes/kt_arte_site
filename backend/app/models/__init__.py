@@ -1,6 +1,6 @@
 from app.models.cash_register import CashMovement, CashRegister
 from app.models.customer import Customer
-from app.models.product import Product
+from app.models.product import Product, ProductMaterial
 from app.models.production_order import ProductionOrder
 from app.models.quote import Quote, QuoteItem
 from app.models.raw_material import RawMaterial
@@ -15,6 +15,7 @@ __all__ = [
     "CashRegister",
     "Customer",
     "Product",
+    "ProductMaterial",
     "ProductionOrder",
     "Quote",
     "QuoteItem",

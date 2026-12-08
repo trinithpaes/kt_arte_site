@@ -7,6 +7,7 @@ Este diretório registra as principais decisões técnicas tomadas durante a evo
 - [ADR 0001 — Stack Backend (FastAPI + SQLAlchemy + PostgreSQL) e Frontend (Next.js)](./0001-stack-fastapi-sqlalchemy-nextjs-postgresql.md)
 - [ADR 0002 — Controle de Estoque de Matérias-Primas por Movimentações](./0002-estoque-de-materias-primas-por-movimentacoes.md)
 - [ADR 0003 — Sinal, Pagamentos Parciais (`sale_payments`) e Integração com Caixa](./0003-pagamentos-parciais-sinal-e-integracao-caixa.md)
+- [ADR 0004 — Ficha Técnica de Produtos, Custo, Margem e Baixa Atômica na Produção](./0004-ficha-tecnica-custo-e-margem-de-lucro.md)
 
 ## Como criar um novo ADR
 

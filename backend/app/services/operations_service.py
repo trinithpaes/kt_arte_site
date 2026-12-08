@@ -9,12 +9,15 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.exceptions import ConflictError, NotFoundError, ValidationDomainError
 from app.models.cash_register import CashMovement, CashRegister
+from app.models.product import Product
 from app.models.production_order import ProductionOrder
 from app.models.quote import Quote, QuoteItem
 from app.models.raw_material import RawMaterial
 from app.models.sale import Sale, SaleItem, SalePayment
 from app.models.stock_movement import StockMovement
+from app.repositories.raw_material_repository import RawMaterialRepository
 from app.schemas.operations import (
+    ApplyRecipeRequest,
     CashMovementCreate,
     CashRegisterCloseRequest,
     CashRegisterOpenRequest,
@@ -28,6 +31,8 @@ from app.schemas.operations import (
     QuoteConvertRequest,
     QuoteCreate,
     QuoteUpdate,
+    RecipePreviewItem,
+    RecipePreviewResponse,
     SaleCreate,
     SalePaymentCreate,
     SaleStatusUpdate,
@@ -599,6 +604,7 @@ class ProductionService:
             description=order.description,
             status=order.status,
             due_date=order.due_date,
+            recipe_applied_at=order.recipe_applied_at,
             notes=order.notes,
             consumed_materials=consumed,
             created_at=order.created_at,
@@ -657,15 +663,194 @@ class ProductionService:
         if not order:
             raise NotFoundError("Ordem de produção não encontrada.")
 
+        material = self.db.get(RawMaterial, payload.raw_material_id)
+        unit_cost = material.average_cost if material else None
+
         material_service = RawMaterialService(self.db)
         material_service.register_movement(
             payload.raw_material_id,
             StockMovementCreate(
                 movement_type="production_consumption",
                 quantity=payload.quantity,
+                unit_cost=unit_cost,
                 production_order_id=order.id,
                 notes=payload.notes or f"Consumo na OP #{order.order_number:04d} - {order.title}",
             ),
             commit=True,
         )
+        return self.get(order.id)
+
+    def preview_recipe(
+        self,
+        order_id: uuid.UUID,
+        *,
+        product_id: uuid.UUID | None = None,
+        quantity: Decimal = Decimal("1"),
+    ) -> RecipePreviewResponse:
+        order = self.db.get(ProductionOrder, order_id)
+        if not order:
+            raise NotFoundError("Ordem de produção não encontrada.")
+
+        required_by_material: dict[uuid.UUID, Decimal] = {}
+        source_description = ""
+
+        if product_id is not None:
+            product = self.db.scalar(
+                select(Product)
+                .options(selectinload(Product.recipe_items))
+                .where(Product.id == product_id)
+            )
+            if not product:
+                raise NotFoundError("Produto selecionado não encontrado.")
+            source_description = f"Ficha técnica de {quantity.normalize()}x {product.name}"
+            for item in product.recipe_items:
+                req = (item.quantity * quantity).quantize(Decimal("0.001"))
+                required_by_material[item.raw_material_id] = (
+                    required_by_material.get(item.raw_material_id, Decimal("0")) + req
+                )
+        elif order.sale_id is not None:
+            sale = self.db.scalar(
+                select(Sale)
+                .options(selectinload(Sale.items))
+                .where(Sale.id == order.sale_id)
+            )
+            if sale:
+                source_description = f"Produtos da Venda #{sale.sale_number:04d}"
+                prod_ids = list({i.product_id for i in sale.items if i.product_id is not None})
+                if prod_ids:
+                    prods = list(
+                        self.db.scalars(
+                            select(Product)
+                            .options(selectinload(Product.recipe_items))
+                            .where(Product.id.in_(prod_ids))
+                        ).all()
+                    )
+                    prod_map = {p.id: p for p in prods}
+                    for sale_item in sale.items:
+                        if not sale_item.product_id:
+                            continue
+                        prod = prod_map.get(sale_item.product_id)
+                        if not prod:
+                            continue
+                        for recipe_item in prod.recipe_items:
+                            req = (recipe_item.quantity * sale_item.quantity).quantize(
+                                Decimal("0.001")
+                            )
+                            required_by_material[recipe_item.raw_material_id] = (
+                                required_by_material.get(
+                                    recipe_item.raw_material_id, Decimal("0")
+                                )
+                                + req
+                            )
+        else:
+            source_description = (
+                "Ordem manual sem venda vinculada — selecione um produto para carregar a ficha técnica."
+            )
+
+        mat_ids = list(required_by_material.keys())
+        materials = (
+            list(self.db.scalars(select(RawMaterial).where(RawMaterial.id.in_(mat_ids))).all())
+            if mat_ids
+            else []
+        )
+        mat_map = {m.id: m for m in materials}
+        stock_map = RawMaterialRepository(self.db).get_stock_map(mat_ids)
+
+        preview_items: list[RecipePreviewItem] = []
+        for mat_id, req_qty in required_by_material.items():
+            mat = mat_map.get(mat_id)
+            if not mat:
+                continue
+            current = stock_map.get(mat_id, Decimal("0.000"))
+            missing = (req_qty - current) if req_qty > current else Decimal("0.000")
+            preview_items.append(
+                RecipePreviewItem(
+                    raw_material_id=mat.id,
+                    raw_material_name=mat.name,
+                    unit=mat.unit,
+                    required_quantity=req_qty,
+                    current_stock=current,
+                    has_enough_stock=current >= req_qty and mat.is_active,
+                    missing_quantity=missing,
+                )
+            )
+        preview_items.sort(key=lambda x: x.raw_material_name.lower())
+
+        return RecipePreviewResponse(
+            order_id=order.id,
+            already_applied=order.recipe_applied_at is not None,
+            recipe_applied_at=order.recipe_applied_at,
+            source_description=source_description,
+            items=preview_items,
+            can_apply_all=len(preview_items) > 0 and all(i.has_enough_stock for i in preview_items),
+        )
+
+    def apply_recipe(
+        self, order_id: uuid.UUID, payload: ApplyRecipeRequest
+    ) -> ProductionOrderResponse:
+        order = self.db.get(ProductionOrder, order_id)
+        if not order:
+            raise NotFoundError("Ordem de produção não encontrada.")
+
+        if order.recipe_applied_at is not None and not payload.allow_reapply:
+            raise ConflictError(
+                "A ficha técnica já foi aplicada nesta ordem de produção. "
+                "Confirme a opção de reaplicar caso realmente precise debitar novamente."
+            )
+
+        # Agrega quantidades se o mesmo material aparecer mais de uma vez
+        aggregated: dict[uuid.UUID, Decimal] = {}
+        for item in payload.items:
+            aggregated[item.raw_material_id] = (
+                aggregated.get(item.raw_material_id, Decimal("0")) + item.quantity
+            )
+
+        mat_ids = list(aggregated.keys())
+        materials = list(
+            self.db.scalars(select(RawMaterial).where(RawMaterial.id.in_(mat_ids))).all()
+        )
+        mat_map = {m.id: m for m in materials}
+        stock_map = RawMaterialRepository(self.db).get_stock_map(mat_ids)
+
+        # Validação atômica (tudo ou nada): verifica todos os insumos antes de gravar
+        shortages: list[str] = []
+        for mat_id, req_qty in aggregated.items():
+            mat = mat_map.get(mat_id)
+            if not mat:
+                raise NotFoundError("Uma das matérias-primas informadas não foi encontrada.")
+            if not mat.is_active:
+                shortages.append(f"{mat.name} (desativada)")
+                continue
+            current = stock_map.get(mat_id, Decimal("0"))
+            if req_qty > current:
+                missing = (req_qty - current).normalize()
+                shortages.append(
+                    f"{mat.name} (saldo: {current.normalize()} {mat.unit}, necessário: {req_qty.normalize()} {mat.unit}, falta: {missing} {mat.unit})"
+                )
+
+        if shortages:
+            raise ValidationDomainError(
+                "Estoque insuficiente — nenhum material foi baixado. Faltam: "
+                + "; ".join(shortages)
+            )
+
+        note_text = (
+            payload.notes
+            or f"Baixa por ficha técnica — OP #{order.order_number:04d} ({order.title})"
+        )
+        for mat_id, req_qty in aggregated.items():
+            mat = mat_map[mat_id]
+            self.db.add(
+                StockMovement(
+                    raw_material_id=mat.id,
+                    movement_type="production_consumption",
+                    quantity=req_qty,
+                    unit_cost=mat.average_cost,
+                    production_order_id=order.id,
+                    notes=note_text,
+                )
+            )
+
+        order.recipe_applied_at = datetime.now(timezone.utc)
+        self.db.commit()
         return self.get(order.id)
