@@ -547,3 +547,64 @@ def test_product_recipe_cost_margin_and_atomic_production_deduction(client, auth
     assert overview["top_products"][0]["estimated_profit"] == 81.0
 
 
+def test_database_url_normalization_and_cloudinary_upload(client, auth_headers, monkeypatch):
+    from pydantic import SecretStr
+
+    from app.core.config import settings
+    from app.database.connection import normalize_database_url
+    from app.services import storage_service
+
+    # 1. Normalização de DATABASE_URL (Render / Neon / Supabase)
+    u1 = normalize_database_url("postgres://user:pass@ep-123.neon.tech/neondb?sslmode=require")
+    assert u1.drivername == "postgresql+psycopg"
+    assert u1.database == "neondb"
+    u2 = normalize_database_url("postgresql://user:pass@ep-123.neon.tech/neondb")
+    assert u2.drivername == "postgresql+psycopg"
+
+    # 2. Assinatura SHA-1 Cloudinary determinística
+    sig = storage_service.sign_cloudinary_params(
+        {"folder": "kt-artes/products", "timestamp": "1700000000"},
+        "secret123",
+    )
+    assert len(sig) == 40
+
+    # 3. Upload com Cloudinary habilitado (mock de httpx.post)
+    monkeypatch.setattr(settings, "CLOUDINARY_CLOUD_NAME", "demo-cloud")
+    monkeypatch.setattr(settings, "CLOUDINARY_API_KEY", "key-123")
+    monkeypatch.setattr(settings, "CLOUDINARY_API_SECRET", SecretStr("secret-123"))
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {
+                "secure_url": "https://res.cloudinary.com/demo-cloud/image/upload/v1/kt-artes/products/ok.png"
+            }
+
+    captured = {}
+
+    def fake_post(url, data=None, files=None, timeout=None):
+        captured["url"] = url
+        captured["data"] = data
+        return FakeResponse()
+
+    monkeypatch.setattr(storage_service.httpx, "post", fake_post)
+
+    buf = BytesIO()
+    Image.new("RGB", (32, 32), color=(236, 45, 148)).save(buf, format="PNG")
+    resp = client.post(
+        "/api/v1/products/upload-image",
+        headers=auth_headers,
+        files={"file": ("caneca.png", buf.getvalue(), "image/png")},
+    )
+    assert resp.status_code == 200, resp.text
+    assert (
+        resp.json()["image_url"]
+        == "https://res.cloudinary.com/demo-cloud/image/upload/v1/kt-artes/products/ok.png"
+    )
+    assert captured["url"] == "https://api.cloudinary.com/v1_1/demo-cloud/image/upload"
+    assert captured["data"]["folder"] == "kt-artes/products"
+
+
+
+

@@ -41,6 +41,7 @@ export default function StoreHomePage() {
   const [search, setSearch] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState<number>(0);
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartOpen, setCartOpen] = useState<boolean>(false);
@@ -98,7 +99,7 @@ export default function StoreHomePage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadTick]);
 
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
@@ -489,9 +490,21 @@ export default function StoreHomePage() {
             ))}
           </div>
         ) : error ? (
-          <div className="bg-rose-50 border border-rose-200 rounded-2xl p-6 text-rose-800 text-sm">
-            <p className="font-semibold mb-1">Erro ao carregar catálogo</p>
-            <p>{error}</p>
+          <div className="bg-white border border-slate-200 rounded-3xl p-8 text-center shadow-xs space-y-3 max-w-lg mx-auto">
+            <p className="font-bold text-[#0B1437]">
+              Estamos conectando ao catálogo da KT.artes
+            </p>
+            <p className="text-sm text-slate-500">
+              {error} — Em ambiente gratuito, o servidor pode levar alguns segundos para
+              iniciar no primeiro acesso do dia.
+            </p>
+            <button
+              type="button"
+              onClick={() => setReloadTick((n) => n + 1)}
+              className="px-5 py-2.5 rounded-xl kt-gradient kt-gradient-hover text-white text-sm font-bold shadow-sm cursor-pointer"
+            >
+              Tentar novamente
+            </button>
           </div>
         ) : filteredProducts.length === 0 ? (
           <div className="bg-white border border-slate-200/90 rounded-3xl p-12 text-center shadow-xs">

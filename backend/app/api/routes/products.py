@@ -1,22 +1,13 @@
 import uuid
-from io import BytesIO
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile, status
-from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_admin
-from app.core.config import BACKEND_DIR
-from app.core.exceptions import ValidationDomainError
 from app.database.connection import get_db
 from app.schemas.catalog import ProductCreate, ProductResponse, ProductUpdate
 from app.services.product_service import ProductService
-
-ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
-MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5MB
-MAX_IMAGE_DIMENSION = 1400
-UPLOAD_DIR = BACKEND_DIR / "uploads" / "products"
+from app.services.storage_service import save_product_image
 
 router = APIRouter(
     prefix="/products",
@@ -46,37 +37,9 @@ def create_product(payload: ProductCreate, db: Session = Depends(get_db)):
 
 @router.post("/upload-image")
 async def upload_product_image(file: UploadFile = File(...)):
-    ext = Path(file.filename or "").suffix.lower()
-    if ext not in ALLOWED_EXTENSIONS:
-        raise ValidationDomainError(
-            "Formato de imagem não suportado. Use PNG, JPG, JPEG, WEBP ou GIF."
-        )
-
     content = await file.read()
-    if not content:
-        raise ValidationDomainError("O arquivo enviado está vazio.")
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise ValidationDomainError("A imagem deve ter no máximo 5 MB.")
-
-    try:
-        with Image.open(BytesIO(content)) as img:
-            img.load()
-            img = ImageOps.exif_transpose(img)
-            img.thumbnail((MAX_IMAGE_DIMENSION, MAX_IMAGE_DIMENSION))
-
-            UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-            if ext == ".png" or img.mode in ("RGBA", "LA"):
-                filename = f"{uuid.uuid4().hex}.png"
-                img.save(UPLOAD_DIR / filename, format="PNG", optimize=True)
-            else:
-                filename = f"{uuid.uuid4().hex}.webp"
-                img.convert("RGB").save(UPLOAD_DIR / filename, format="WEBP", quality=86)
-    except (UnidentifiedImageError, OSError):
-        raise ValidationDomainError(
-            "Arquivo inválido. Envie uma imagem real (PNG, JPG, WEBP ou GIF)."
-        )
-
-    return {"image_url": f"/uploads/products/{filename}"}
+    image_url = save_product_image(file.filename, content)
+    return {"image_url": image_url}
 
 
 @router.get("/{product_id}", response_model=ProductResponse)
