@@ -1,3 +1,4 @@
+import os
 from logging.config import fileConfig
 
 from alembic import context
@@ -6,16 +7,19 @@ from sqlalchemy import engine_from_config, pool
 # Importações do projeto KT.artes
 import app.models  # noqa: F401
 from app.database.base import Base
-from app.database.connection import DATABASE_URL
+from app.database.connection import DATABASE_URL, normalize_database_url
 
 config = context.config
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+_unpooled = os.getenv("DATABASE_URL_UNPOOLED", "").strip()
+_migration_url = normalize_database_url(_unpooled) if _unpooled else DATABASE_URL
+
 config.set_main_option(
     "sqlalchemy.url",
-    DATABASE_URL.render_as_string(hide_password=False).replace("%", "%%"),
+    _migration_url.render_as_string(hide_password=False).replace("%", "%%"),
 )
 
 target_metadata = Base.metadata
