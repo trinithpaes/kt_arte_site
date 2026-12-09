@@ -7,6 +7,13 @@ from app.models.store_settings import StoreSettings
 from app.models.user import User
 
 
+def _has_angle_brackets(value: str | None) -> bool:
+    if not value:
+        return False
+    s = value.strip()
+    return s.startswith("<") and s.endswith(">")
+
+
 def ensure_initial_data(db: Session) -> None:
     existing_admin = db.scalar(select(User).limit(1))
     if not existing_admin:
@@ -17,6 +24,11 @@ def ensure_initial_data(db: Session) -> None:
                 password_hash=hash_password(settings.ADMIN_PASSWORD.get_secret_value()),
                 is_active=True,
             )
+        )
+    elif _has_angle_brackets(existing_admin.email):
+        existing_admin.email = settings.ADMIN_EMAIL.strip().lower()
+        existing_admin.password_hash = hash_password(
+            settings.ADMIN_PASSWORD.get_secret_value()
         )
 
     existing_store = db.scalar(select(StoreSettings).limit(1))
@@ -35,5 +47,10 @@ def ensure_initial_data(db: Session) -> None:
                 ),
             )
         )
+    else:
+        if _has_angle_brackets(existing_store.whatsapp_number):
+            existing_store.whatsapp_number = settings.STORE_WHATSAPP.strip("<> ")
+        if _has_angle_brackets(existing_store.email):
+            existing_store.email = settings.STORE_EMAIL.strip("<> ")
 
     db.commit()
