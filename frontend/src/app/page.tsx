@@ -495,8 +495,7 @@ export default function StoreHomePage() {
               Estamos conectando ao catálogo da KT.artes
             </p>
             <p className="text-sm text-slate-500">
-              {error} — Em ambiente gratuito, o servidor pode levar alguns segundos para
-              iniciar no primeiro acesso do dia.
+              {error} — Tente atualizar novamente em alguns segundos.
             </p>
             <button
               type="button"

@@ -20,6 +20,7 @@ from app.schemas.auth import (
     TokenResponse,
     UserResponse,
 )
+from app.services.bootstrap_service import ensure_initial_data
 
 router = APIRouter(prefix="/auth", tags=["Autenticação"])
 
@@ -54,6 +55,9 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     _check_rate_limit(rate_key)
 
     user = db.scalar(select(User).where(User.email == email))
+    if not user and db.scalar(select(User).limit(1)) is None:
+        ensure_initial_data(db)
+        user = db.scalar(select(User).where(User.email == email))
     if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
         _record_failed_attempt(rate_key)
         raise UnauthorizedError("E-mail ou senha inválidos.")

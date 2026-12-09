@@ -38,6 +38,8 @@ engine = create_engine(
     DATABASE_URL,
     pool_pre_ping=True,
     pool_recycle=300,
+    pool_size=3,
+    max_overflow=5,
 )
 
 SessionLocal = sessionmaker(

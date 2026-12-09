@@ -1,4 +1,5 @@
 import hashlib
+import os
 import time
 import uuid
 from io import BytesIO
@@ -96,6 +97,11 @@ def save_product_image(filename: str | None, content: bytes) -> str:
 
     if settings.cloudinary_enabled:
         return _upload_to_cloudinary(processed_bytes, ext, mime_type)
+
+    if os.getenv("VERCEL"):
+        raise ValidationDomainError(
+            "Configure CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY e CLOUDINARY_API_SECRET na Vercel para enviar fotos em produção."
+        )
 
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     local_name = f"{uuid.uuid4().hex}{ext}"

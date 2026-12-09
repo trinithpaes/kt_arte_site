@@ -1,3 +1,5 @@
+import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -11,13 +13,25 @@ from app.core.exceptions import register_exception_handlers
 from app.database.connection import SessionLocal
 from app.services.bootstrap_service import ensure_initial_data
 
+logger = logging.getLogger("kt_artes")
+IS_VERCEL = bool(os.getenv("VERCEL"))
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    uploads_dir = BACKEND_DIR / "uploads" / "products"
-    uploads_dir.mkdir(parents=True, exist_ok=True)
-    with SessionLocal() as db:
-        ensure_initial_data(db)
+    if not IS_VERCEL:
+        try:
+            uploads_dir = BACKEND_DIR / "uploads" / "products"
+            uploads_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            logger.warning("Não foi possível criar diretório local de uploads: %s", exc)
+
+    try:
+        with SessionLocal() as db:
+            ensure_initial_data(db)
+    except Exception as exc:
+        logger.warning("Bootstrap inicial ignorado neste startup: %s", exc)
+
     yield
 
 
@@ -39,9 +53,13 @@ app.add_middleware(
 
 register_exception_handlers(app)
 
-uploads_root = BACKEND_DIR / "uploads"
-uploads_root.mkdir(parents=True, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=str(uploads_root)), name="uploads")
+if not IS_VERCEL:
+    try:
+        uploads_root = BACKEND_DIR / "uploads"
+        uploads_root.mkdir(parents=True, exist_ok=True)
+        app.mount("/uploads", StaticFiles(directory=str(uploads_root)), name="uploads")
+    except OSError as exc:
+        logger.warning("StaticFiles /uploads desabilitado em filesystem read-only: %s", exc)
 
 app.include_router(health_router)
 app.include_router(api_router)

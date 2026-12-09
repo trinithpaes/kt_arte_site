@@ -8,6 +8,7 @@ from app.database.connection import get_db
 router = APIRouter(prefix="/health", tags=["Health"])
 
 
+@router.get("")
 @router.get("/")
 def health_check(db: Session = Depends(get_db)):
     try:
