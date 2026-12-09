@@ -1,3 +1,5 @@
+import os
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,6 +17,8 @@ def _has_angle_brackets(value: str | None) -> bool:
 
 
 def ensure_initial_data(db: Session) -> None:
+    sync_admin = os.getenv("SYNC_ADMIN_FROM_ENV", "").strip().lower() == "true"
+
     existing_admin = db.scalar(select(User).limit(1))
     if not existing_admin:
         db.add(
@@ -25,11 +29,12 @@ def ensure_initial_data(db: Session) -> None:
                 is_active=True,
             )
         )
-    elif _has_angle_brackets(existing_admin.email):
+    elif sync_admin or _has_angle_brackets(existing_admin.email):
         existing_admin.email = settings.ADMIN_EMAIL.strip().lower()
         existing_admin.password_hash = hash_password(
             settings.ADMIN_PASSWORD.get_secret_value()
         )
+        existing_admin.is_active = True
 
     existing_store = db.scalar(select(StoreSettings).limit(1))
     if not existing_store:
