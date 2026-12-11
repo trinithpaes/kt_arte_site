@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://kt-artes.vercel.app"),
+  metadataBase: new URL("https://ktartes.com.br"),
   title: "KT.artes — Personalizados & Serviços Gráficos",
   description:
     "Produtos personalizados, papelaria criativa, serviços gráficos e produção sob encomenda com acabamento artesanal. Monte seu pedido e envie direto pelo WhatsApp!",
