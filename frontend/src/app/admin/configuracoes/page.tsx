@@ -7,6 +7,7 @@ import type { StoreSettings } from "@/types";
 
 export default function SettingsPage() {
   const [storeName, setStoreName] = useState("KT.artes");
+  const [cnpj, setCnpj] = useState("");
   const [tagline, setTagline] = useState("");
   const [whatsappNumber, setWhatsappNumber] = useState("");
   const [instagramHandle, setInstagramHandle] = useState("");
@@ -29,6 +30,7 @@ export default function SettingsPage() {
     apiFetch<StoreSettings>("/api/v1/store/info", { auth: false })
       .then((s) => {
         setStoreName(s.store_name);
+        setCnpj(s.cnpj || "");
         setTagline(s.tagline);
         setWhatsappNumber(s.whatsapp_number);
         setInstagramHandle(s.instagram_handle);
@@ -48,6 +50,7 @@ export default function SettingsPage() {
         method: "PUT",
         body: JSON.stringify({
           store_name: storeName.trim(),
+          cnpj: cnpj.trim(),
           tagline: tagline.trim(),
           whatsapp_number: cleanWhatsApp,
           instagram_handle: instagramHandle.trim(),
@@ -132,7 +135,7 @@ export default function SettingsPage() {
         </h2>
 
         <form onSubmit={handleSaveStore} className="space-y-4">
-          <div className="grid sm:grid-cols-2 gap-4">
+          <div className="grid sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Nome da loja *
@@ -146,7 +149,18 @@ export default function SettingsPage() {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                WhatsApp (com DDI + DDD, ex: 5511999999999)
+                CNPJ (aparece nos PDFs e rodapé)
+              </label>
+              <input
+                value={cnpj}
+                onChange={(e) => setCnpj(e.target.value)}
+                placeholder="00.000.000/0001-00"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                WhatsApp (DDI + DDD)
               </label>
               <input
                 value={whatsappNumber}

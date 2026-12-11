@@ -669,10 +669,13 @@ export default function StoreHomePage() {
                 Acesso restrito ao administrador
               </Link>
             </div>
-            <p className="text-xs text-slate-500 mt-6">
-              © {new Date().getFullYear()} {store?.store_name || "KT.artes"}. Todos os direitos
-              reservados.
-            </p>
+            <div className="text-xs text-slate-500 mt-6 space-y-1">
+              {store?.cnpj && <p className="text-slate-400">CNPJ: {store.cnpj}</p>}
+              <p>
+                © {new Date().getFullYear()} {store?.store_name || "KT.artes"}. Todos os direitos
+                reservados.
+              </p>
+            </div>
           </div>
         </div>
       </footer>

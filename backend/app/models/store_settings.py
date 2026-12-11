@@ -17,6 +17,7 @@ class StoreSettings(Base):
         default=uuid.uuid4,
     )
     store_name: Mapped[str] = mapped_column(String(120), nullable=False, default="KT.artes")
+    cnpj: Mapped[str] = mapped_column(String(30), nullable=False, default="", server_default="")
     tagline: Mapped[str] = mapped_column(
         String(255),
         nullable=False,

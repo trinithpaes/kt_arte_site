@@ -8,6 +8,7 @@ export interface User {
 
 export interface StoreSettings {
   store_name: string;
+  cnpj: string;
   tagline: string;
   whatsapp_number: string;
   instagram_handle: string;

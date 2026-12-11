@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     ADMIN_PASSWORD: SecretStr = SecretStr("ktartes123")
 
     STORE_NAME: str = "KT.artes"
+    STORE_CNPJ: str = "68.993.589/0001-00"
     STORE_WHATSAPP: str = "5511999999999"
     STORE_INSTAGRAM: str = "@kt.artes"
     STORE_EMAIL: str = "contato@ktartes.com.br"

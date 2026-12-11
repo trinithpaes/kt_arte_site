@@ -34,6 +34,7 @@ class StoreSettingsResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     store_name: str
+    cnpj: str
     tagline: str
     whatsapp_number: str
     instagram_handle: str
@@ -44,7 +45,10 @@ class StoreSettingsResponse(BaseModel):
 
 
 class StoreSettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     store_name: str = Field(min_length=1, max_length=120)
+    cnpj: str = Field(max_length=30, default="")
     tagline: str = Field(max_length=255, default="")
     whatsapp_number: str = Field(max_length=30, default="")
     instagram_handle: str = Field(max_length=80, default="")

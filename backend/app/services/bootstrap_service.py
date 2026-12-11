@@ -41,6 +41,7 @@ def ensure_initial_data(db: Session) -> None:
         db.add(
             StoreSettings(
                 store_name=settings.STORE_NAME,
+                cnpj=settings.STORE_CNPJ,
                 tagline="Personalizados, serviços gráficos e produção sob encomenda",
                 whatsapp_number=settings.STORE_WHATSAPP,
                 instagram_handle=settings.STORE_INSTAGRAM,
@@ -53,6 +54,8 @@ def ensure_initial_data(db: Session) -> None:
             )
         )
     else:
+        if not (existing_store.cnpj or "").strip() and settings.STORE_CNPJ.strip():
+            existing_store.cnpj = settings.STORE_CNPJ.strip()
         if _has_angle_brackets(existing_store.whatsapp_number):
             existing_store.whatsapp_number = settings.STORE_WHATSAPP.strip("<> ")
         if _has_angle_brackets(existing_store.email):
