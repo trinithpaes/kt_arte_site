@@ -16,8 +16,17 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch, resolveImageUrl } from "@/lib/api";
-import { formatBRL, formatQty } from "@/lib/format";
+import {
+  formatBRL,
+  formatBRLInput,
+  parseBRLInput,
+  sanitizeBRLTyping,
+} from "@/lib/format";
 import type { Product, RawMaterial } from "@/types";
+
+const SAVED_CATEGORIES_KEY = "kt_artes_product_categories";
+const LAST_CATEGORY_KEY = "kt_artes_last_product_category";
+const NEW_CATEGORY_SENTINEL = "__new_category__";
 
 interface RecipeDraftItem {
   raw_material_id: string;
@@ -27,18 +36,21 @@ interface RecipeDraftItem {
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [materials, setMaterials] = useState<RawMaterial[]>([]);
+  const [storedCategories, setStoredCategories] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [includeInactive, setIncludeInactive] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [name, setName] = useState("");
   const [category, setCategory] = useState("Personalizados");
+  const [isCreatingCategory, setIsCreatingCategory] = useState(false);
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
-  const [extraCost, setExtraCost] = useState("0");
+  const [extraCost, setExtraCost] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [productionDays, setProductionDays] = useState("3");
   const [isCustomizable, setIsCustomizable] = useState(true);
@@ -46,6 +58,55 @@ export default function ProductsPage() {
   const [recipeItems, setRecipeItems] = useState<RecipeDraftItem[]>([]);
   const [desiredMargin, setDesiredMargin] = useState("50");
   const [uploading, setUploading] = useState(false);
+
+  function mergeAndPersistCategories(names: string[]) {
+    setStoredCategories((prev) => {
+      const seen = new Map<string, string>();
+      [...prev, ...names].forEach((raw) => {
+        const clean = raw.trim();
+        if (!clean) return;
+        const key = clean.toLocaleLowerCase("pt-BR");
+        if (!seen.has(key)) seen.set(key, clean);
+      });
+      const next = Array.from(seen.values()).sort((a, b) =>
+        a.localeCompare(b, "pt-BR", { sensitivity: "base" })
+      );
+      try {
+        localStorage.setItem(SAVED_CATEGORIES_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(SAVED_CATEGORIES_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          mergeAndPersistCategories(parsed.filter((item): item is string => typeof item === "string"));
+        }
+      }
+    } catch {
+      // ignore corrupted storage
+    }
+  }, []);
+
+  const availableCategories = useMemo(() => {
+    const seen = new Map<string, string>();
+    const defaults = ["Personalizados"];
+    [...defaults, ...storedCategories, ...products.map((p) => p.category)].forEach((raw) => {
+      const clean = (raw || "").trim();
+      if (!clean) return;
+      const key = clean.toLocaleLowerCase("pt-BR");
+      if (!seen.has(key)) seen.set(key, clean);
+    });
+    return Array.from(seen.values()).sort((a, b) =>
+      a.localeCompare(b, "pt-BR", { sensitivity: "base" })
+    );
+  }, [storedCategories, products]);
 
   async function loadProducts() {
     setLoading(true);
@@ -59,6 +120,7 @@ export default function ProductsPage() {
       ]);
       setProducts(prodData);
       setMaterials(matData);
+      mergeAndPersistCategories(prodData.map((p) => p.category));
     } catch (err) {
       setFeedback({
         type: "err",
@@ -95,9 +157,9 @@ export default function ProductsPage() {
       }
     });
 
-    const extra = Number(extraCost || 0);
+    const extra = parseBRLInput(extraCost);
     const totalCost = materialsCost + extra;
-    const salePrice = Number(price || 0);
+    const salePrice = parseBRLInput(price);
     const profit = salePrice - totalCost;
     const margin = salePrice > 0 ? (profit / salePrice) * 100 : null;
     const targetMargin = Number(desiredMargin || 0);
@@ -118,12 +180,20 @@ export default function ProductsPage() {
   }, [recipeItems, materialMap, extraCost, price, desiredMargin]);
 
   function openNew() {
+    let defaultCat = availableCategories[0] || "Personalizados";
+    try {
+      const lastCat = localStorage.getItem(LAST_CATEGORY_KEY)?.trim();
+      if (lastCat) defaultCat = lastCat;
+    } catch {
+      // ignore storage errors
+    }
     setEditing(null);
     setName("");
-    setCategory("Personalizados");
+    setCategory(defaultCat);
+    setIsCreatingCategory(false);
     setDescription("");
     setPrice("");
-    setExtraCost("0");
+    setExtraCost("");
     setImageUrl("");
     setProductionDays("3");
     setIsCustomizable(true);
@@ -134,12 +204,15 @@ export default function ProductsPage() {
   }
 
   function openEdit(p: Product) {
+    mergeAndPersistCategories([p.category]);
     setEditing(p);
     setName(p.name);
     setCategory(p.category);
+    setIsCreatingCategory(false);
     setDescription(p.description || "");
-    setPrice(String(Number(p.price)));
-    setExtraCost(String(Number(p.extra_cost ?? 0)));
+    setPrice(formatBRLInput(p.price));
+    const extraNum = Number(p.extra_cost ?? 0);
+    setExtraCost(extraNum > 0 ? formatBRLInput(extraNum) : "");
     setImageUrl(p.image_url || "");
     setProductionDays(String(p.production_days));
     setIsCustomizable(p.is_customizable);
@@ -189,6 +262,17 @@ export default function ProductsPage() {
   async function handleSave(e: FormEvent) {
     e.preventDefault();
     setFeedback(null);
+    const cleanCategory = category.trim();
+    if (!cleanCategory) {
+      setFeedback({ type: "err", text: "Informe uma categoria para o produto." });
+      return;
+    }
+    const parsedPrice = parseBRLInput(price);
+    if (!price.trim() || parsedPrice <= 0) {
+      setFeedback({ type: "err", text: "Informe um preço de venda válido em reais." });
+      return;
+    }
+
     const cleanedRecipe = recipeItems
       .filter((r) => r.raw_material_id && Number(r.quantity) > 0)
       .map((r) => ({
@@ -197,11 +281,11 @@ export default function ProductsPage() {
       }));
 
     const body = {
-      name,
-      category,
+      name: name.trim(),
+      category: cleanCategory,
       description: description.trim() || null,
-      price: Number(price),
-      extra_cost: Number(extraCost || 0),
+      price: parsedPrice,
+      extra_cost: parseBRLInput(extraCost),
       image_url: imageUrl.trim() || null,
       production_days: Number(productionDays || 0),
       is_customizable: isCustomizable,
@@ -209,6 +293,7 @@ export default function ProductsPage() {
       recipe_items: cleanedRecipe,
     };
 
+    setSaving(true);
     try {
       if (editing) {
         await apiFetch(`/api/v1/products/${editing.id}`, {
@@ -223,6 +308,12 @@ export default function ProductsPage() {
         });
         setFeedback({ type: "ok", text: "Produto cadastrado com sucesso." });
       }
+      mergeAndPersistCategories([cleanCategory]);
+      try {
+        localStorage.setItem(LAST_CATEGORY_KEY, cleanCategory);
+      } catch {
+        // ignore storage errors
+      }
       setModalOpen(false);
       await loadProducts();
     } catch (err) {
@@ -230,6 +321,8 @@ export default function ProductsPage() {
         type: "err",
         text: err instanceof Error ? err.message : "Erro ao salvar produto.",
       });
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -538,16 +631,63 @@ export default function ProductsPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Categoria *
-                  </label>
-                  <input
-                    required
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    placeholder="Ex: Canecas, Papelaria"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-                  />
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Categoria *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isCreatingCategory) {
+                          setIsCreatingCategory(false);
+                          if (!availableCategories.includes(category.trim())) {
+                            setCategory(availableCategories[0] || "Personalizados");
+                          }
+                        } else {
+                          setIsCreatingCategory(true);
+                          setCategory("");
+                        }
+                      }}
+                      className="text-[11px] font-bold text-[#0077E6] hover:underline cursor-pointer"
+                    >
+                      {isCreatingCategory ? "Usar salvas" : "+ Nova"}
+                    </button>
+                  </div>
+                  {isCreatingCategory ? (
+                    <input
+                      required
+                      autoFocus
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      placeholder="Ex: Canecas, Papelaria"
+                      className="w-full px-3 py-2 rounded-xl border border-[#0095FF] text-sm focus:outline-none focus:ring-2 focus:ring-[#0095FF]/15"
+                    />
+                  ) : (
+                    <select
+                      required
+                      value={
+                        availableCategories.includes(category)
+                          ? category
+                          : availableCategories[0] || "Personalizados"
+                      }
+                      onChange={(e) => {
+                        if (e.target.value === NEW_CATEGORY_SENTINEL) {
+                          setIsCreatingCategory(true);
+                          setCategory("");
+                        } else {
+                          setCategory(e.target.value);
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                    >
+                      {availableCategories.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                      <option value={NEW_CATEGORY_SENTINEL}>+ Nova categoria...</option>
+                    </select>
+                  )}
                 </div>
               </div>
 
@@ -556,29 +696,51 @@ export default function ProductsPage() {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Preço de Venda (R$) *
                   </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    required
-                    value={price}
-                    onChange={(e) => setPrice(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold"
-                  />
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
+                      R$
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      required
+                      value={price}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) => setPrice(sanitizeBRLTyping(e.target.value))}
+                      onBlur={() => {
+                        if (price.trim()) {
+                          setPrice(formatBRLInput(parseBRLInput(price)));
+                        }
+                      }}
+                      placeholder="0,00"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-sm font-bold"
+                    />
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Outros custos unit. (R$)
                   </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={extraCost}
-                    onChange={(e) => setExtraCost(e.target.value)}
-                    placeholder="Tinta, energia, mão de obra"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-                  />
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">
+                      R$
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={extraCost}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) => setExtraCost(sanitizeBRLTyping(e.target.value))}
+                      onBlur={() => {
+                        if (extraCost.trim()) {
+                          const parsed = parseBRLInput(extraCost);
+                          setExtraCost(parsed > 0 ? formatBRLInput(parsed) : "");
+                        }
+                      }}
+                      placeholder="0,00"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-sm"
+                    />
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -771,7 +933,7 @@ export default function ProductsPage() {
                         <button
                           type="button"
                           onClick={() =>
-                            setPrice(livePricing.suggestedPrice!.toFixed(2))
+                            setPrice(formatBRLInput(livePricing.suggestedPrice!))
                           }
                           className="px-2.5 py-1 rounded-lg bg-[#0A143B] text-white font-bold cursor-pointer"
                         >
@@ -849,9 +1011,10 @@ export default function ProductsPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl kt-gradient kt-gradient-hover shadow-sm text-white text-sm font-bold cursor-pointer"
+                  disabled={saving}
+                  className="px-5 py-2 rounded-xl kt-gradient kt-gradient-hover disabled:opacity-60 shadow-sm text-white text-sm font-bold cursor-pointer"
                 >
-                  Salvar Produto
+                  {saving ? "Salvando..." : "Salvar Produto"}
                 </button>
               </div>
             </form>

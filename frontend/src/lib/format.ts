@@ -7,6 +7,34 @@ export function formatBRL(value: number | string | null | undefined): string {
   });
 }
 
+export function formatBRLInput(value: number | string | null | undefined): string {
+  const num = Number(value ?? 0);
+  if (Number.isNaN(num)) return "0,00";
+  return num.toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+export function parseBRLInput(raw: string): number {
+  const cleaned = raw.replace(/[^\d.,]/g, "").trim();
+  if (!cleaned) return 0;
+  const normalized = cleaned.includes(",")
+    ? cleaned.replace(/\./g, "").replace(",", ".")
+    : cleaned;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
+export function sanitizeBRLTyping(raw: string): string {
+  const cleaned = raw.replace(/[^\d.,]/g, "");
+  // Evita zeros à esquerda desnecessários como "013" (preservando "0,50" e "0.50")
+  if (/^0\d/.test(cleaned)) {
+    return cleaned.replace(/^0+(?=\d)/, "");
+  }
+  return cleaned;
+}
+
 export function formatQty(value: number | string | null | undefined): string {
   const num = Number(value ?? 0);
   if (Number.isNaN(num)) return "0";
