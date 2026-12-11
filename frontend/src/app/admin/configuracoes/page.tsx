@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { KeyRound, Save, Store, X } from "lucide-react";
+import { ExternalLink, KeyRound, Save, Store, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import type { StoreSettings } from "@/types";
 
@@ -18,7 +18,12 @@ export default function SettingsPage() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
+  const [savingStore, setSavingStore] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const cleanWhatsApp = whatsappNumber.replace(/\D/g, "");
+  const cleanInstagram = instagramHandle.trim().replace(/^@/, "");
 
   useEffect(() => {
     apiFetch<StoreSettings>("/api/v1/store/info", { auth: false })
@@ -37,19 +42,21 @@ export default function SettingsPage() {
   async function handleSaveStore(e: FormEvent) {
     e.preventDefault();
     setFeedback(null);
+    setSavingStore(true);
     try {
       await apiFetch("/api/v1/settings", {
         method: "PUT",
         body: JSON.stringify({
-          store_name: storeName,
-          tagline,
-          whatsapp_number: whatsappNumber,
-          instagram_handle: instagramHandle,
-          email,
-          address,
-          about_text: aboutText,
+          store_name: storeName.trim(),
+          tagline: tagline.trim(),
+          whatsapp_number: cleanWhatsApp,
+          instagram_handle: instagramHandle.trim(),
+          email: email.trim(),
+          address: address.trim(),
+          about_text: aboutText.trim(),
         }),
       });
+      setWhatsappNumber(cleanWhatsApp);
       setFeedback({
         type: "ok",
         text: "Configurações da loja salvas! A loja virtual e os PDFs já estão atualizados.",
@@ -59,6 +66,8 @@ export default function SettingsPage() {
         type: "err",
         text: err instanceof Error ? err.message : "Erro ao salvar configurações.",
       });
+    } finally {
+      setSavingStore(false);
     }
   }
 
@@ -69,6 +78,7 @@ export default function SettingsPage() {
       setFeedback({ type: "err", text: "A confirmação da nova senha não confere." });
       return;
     }
+    setSavingPassword(true);
     try {
       await apiFetch("/api/v1/auth/password", {
         method: "PATCH",
@@ -86,6 +96,8 @@ export default function SettingsPage() {
         type: "err",
         text: err instanceof Error ? err.message : "Erro ao alterar senha.",
       });
+    } finally {
+      setSavingPassword(false);
     }
   }
 
@@ -139,9 +151,20 @@ export default function SettingsPage() {
               <input
                 value={whatsappNumber}
                 onChange={(e) => setWhatsappNumber(e.target.value)}
-                placeholder="5511999999999"
+                placeholder="5522999999999"
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
               />
+              {cleanWhatsApp && (
+                <a
+                  href={`https://wa.me/${cleanWhatsApp}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] text-emerald-700 hover:underline mt-1 font-medium"
+                >
+                  Testar link: wa.me/{cleanWhatsApp}
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
             </div>
           </div>
 
@@ -163,6 +186,17 @@ export default function SettingsPage() {
                 placeholder="@kt.artes"
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
               />
+              {cleanInstagram && (
+                <a
+                  href={`https://instagram.com/${cleanInstagram}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] text-[#0077E6] hover:underline mt-1 font-medium"
+                >
+                  Testar perfil: instagram.com/{cleanInstagram}
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">E-mail</label>
@@ -199,10 +233,11 @@ export default function SettingsPage() {
 
           <button
             type="submit"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl kt-gradient kt-gradient-hover shadow-sm text-white text-sm font-bold cursor-pointer"
+            disabled={savingStore}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl kt-gradient kt-gradient-hover disabled:opacity-60 shadow-sm text-white text-sm font-bold cursor-pointer"
           >
             <Save className="w-4 h-4" />
-            Salvar Dados da Loja
+            {savingStore ? "Salvando..." : "Salvar Dados da Loja"}
           </button>
         </form>
       </div>
@@ -254,9 +289,10 @@ export default function SettingsPage() {
           <div className="sm:col-span-3">
             <button
               type="submit"
-              className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold cursor-pointer"
+              disabled={savingPassword}
+              className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-bold cursor-pointer"
             >
-              Atualizar Senha
+              {savingPassword ? "Atualizando..." : "Atualizar Senha"}
             </button>
           </div>
         </form>
