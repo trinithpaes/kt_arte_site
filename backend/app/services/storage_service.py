@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import os
 import time
 import uuid
@@ -10,6 +11,8 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.core.config import BACKEND_DIR, settings
 from app.core.exceptions import ValidationDomainError
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5MB
@@ -82,6 +85,21 @@ def _upload_to_cloudinary(image_bytes: bytes, ext: str, mime_type: str) -> str:
         )
 
     if response.status_code >= 400:
+        detail = ""
+        try:
+            payload = response.json()
+            if isinstance(payload, dict):
+                err = payload.get("error")
+                if isinstance(err, dict):
+                    detail = str(err.get("message", ""))[:200]
+        except ValueError:
+            pass
+        logger.warning(
+            "Cloudinary upload failed: status=%s cloud=%s detail=%s",
+            response.status_code,
+            cloud_name,
+            detail or "unknown",
+        )
         raise ValidationDomainError(
             "Erro ao salvar imagem no Cloudinary. Verifique as credenciais configuradas."
         )

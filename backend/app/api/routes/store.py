@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import distinct, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_admin
@@ -49,7 +49,8 @@ def list_public_products(
 @router.get("/store/categories", response_model=list[str])
 def list_public_categories(db: Session = Depends(get_db)):
     stmt = (
-        select(distinct(Product.category))
+        select(Product.category)
+        .distinct()
         .where(Product.is_active.is_(True), Product.is_published.is_(True))
         .order_by(Product.category.asc())
     )
