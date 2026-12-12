@@ -603,8 +603,8 @@ export default function ProductsPage() {
 
       {/* Modal Produto + Ficha Técnica */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl p-6 my-8">
+        <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-start sm:items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[92vh] overflow-y-auto p-6 my-auto">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-bold text-slate-900">
                 {editing ? "Editar Produto & Ficha Técnica" : "Novo Produto"}

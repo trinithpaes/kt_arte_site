@@ -70,6 +70,20 @@ export default function StoreHomePage() {
   }, [cart]);
 
   useEffect(() => {
+    if (!selectedProduct) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedProduct(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [selectedProduct]);
+
+  useEffect(() => {
     let active = true;
     async function loadStore() {
       setLoading(true);
@@ -540,13 +554,13 @@ export default function StoreHomePage() {
                 >
                   <div
                     onClick={() => openProductDetail(product)}
-                    className="relative h-56 bg-gradient-to-br from-[#0A143B]/5 via-[#EC2D94]/8 to-[#0095FF]/10 flex items-center justify-center overflow-hidden cursor-pointer"
+                    className="relative aspect-square bg-gradient-to-br from-[#F8FAFC] via-[#EC2D94]/5 to-[#0095FF]/8 flex items-center justify-center overflow-hidden cursor-pointer p-2"
                   >
                     {imgUrl ? (
                       <img
                         src={imgUrl}
                         alt={product.name}
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        className="w-full h-full object-contain rounded-2xl transition-transform duration-300 group-hover:scale-103"
                       />
                     ) : (
                       <div className="text-center px-6">
@@ -557,11 +571,11 @@ export default function StoreHomePage() {
                         />
                       </div>
                     )}
-                    <span className="absolute top-3.5 left-3.5 px-3 py-1 rounded-full bg-[#0A143B]/90 backdrop-blur-xs text-[11px] font-bold text-white shadow-sm">
+                    <span className="absolute top-3 right-3 px-3 py-1 rounded-full bg-[#0A143B]/90 backdrop-blur-xs text-[11px] font-bold text-white shadow-sm">
                       {product.category}
                     </span>
                     {product.is_customizable && (
-                      <span className="absolute bottom-3.5 left-3.5 px-2.5 py-0.5 rounded-full bg-white/95 text-[11px] font-extrabold text-[#EC2D94] shadow-sm">
+                      <span className="absolute bottom-3 left-3 px-2.5 py-0.5 rounded-full bg-white/95 text-[11px] font-extrabold text-[#EC2D94] shadow-sm">
                         ✦ Personalizável
                       </span>
                     )}
@@ -700,110 +714,125 @@ export default function StoreHomePage() {
       {selectedProduct && (
         <div
           onClick={() => setSelectedProduct(null)}
-          className="fixed inset-0 z-50 bg-[#070E2B]/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-[#070E2B]/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden my-8"
+            className="bg-white rounded-3xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col md:flex-row overflow-hidden"
           >
-            <div className="grid md:grid-cols-2">
-              <div className="relative min-h-64 bg-gradient-to-br from-[#0A143B]/5 via-[#EC2D94]/10 to-[#0095FF]/10 flex items-center justify-center">
-                {resolveImageUrl(selectedProduct.image_url) ? (
-                  <img
-                    src={resolveImageUrl(selectedProduct.image_url) || ""}
-                    alt={selectedProduct.name}
-                    className="w-full h-full object-cover max-h-96"
-                  />
-                ) : (
-                  <img
-                    src="/logo-kt-artes.png"
-                    alt="KT.artes"
-                    className="h-16 w-auto opacity-85"
-                  />
-                )}
-                <span className="absolute top-3.5 left-3.5 px-3 py-1 rounded-full bg-[#0A143B]/90 text-xs font-bold text-white">
-                  {selectedProduct.category}
-                </span>
-              </div>
+            {/* Imagem inteira sem cortes */}
+            <div className="relative md:w-[46%] shrink-0 bg-gradient-to-br from-[#F8FAFC] via-[#EC2D94]/6 to-[#0095FF]/8 flex items-center justify-center p-4 sm:p-6 max-h-[38vh] md:max-h-none border-b md:border-b-0 md:border-r border-slate-100">
+              {resolveImageUrl(selectedProduct.image_url) ? (
+                <img
+                  src={resolveImageUrl(selectedProduct.image_url) || ""}
+                  alt={selectedProduct.name}
+                  className="w-full h-full max-h-[34vh] md:max-h-[78vh] object-contain rounded-2xl"
+                />
+              ) : (
+                <img
+                  src="/logo-kt-artes.png"
+                  alt="KT.artes"
+                  className="h-16 w-auto opacity-85"
+                />
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedProduct(null)}
+                aria-label="Fechar detalhes do produto"
+                className="md:hidden absolute top-3 right-3 p-2 rounded-full bg-white/90 hover:bg-white text-slate-600 shadow-sm cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-              <div className="p-6 flex flex-col justify-between space-y-4">
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-xl font-extrabold text-[#0B1437] leading-snug">
+            {/* Coluna de informações com cabeçalho/botão fixos e descrição com rolagem suave */}
+            <div className="md:w-[54%] flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="px-5 sm:px-6 pt-5 pb-4 border-b border-slate-100 shrink-0 space-y-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1.5 min-w-0">
+                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#0A143B] text-[11px] font-bold text-white">
+                      {selectedProduct.category}
+                    </span>
+                    <h3 className="text-lg sm:text-xl font-extrabold text-[#0B1437] leading-snug break-words">
                       {selectedProduct.name}
                     </h3>
-                    <button
-                      onClick={() => setSelectedProduct(null)}
-                      className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 cursor-pointer"
-                    >
-                      <X className="w-5 h-5" />
-                    </button>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProduct(null)}
+                    aria-label="Fechar detalhes do produto"
+                    className="hidden md:inline-flex p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 shrink-0 cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
 
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-2xl font-extrabold text-[#0A143B]">
-                      {formatBRL(selectedProduct.price)}
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <span className="text-2xl font-extrabold text-[#0A143B]">
+                    {formatBRL(selectedProduct.price)}
+                  </span>
+                  {selectedProduct.is_customizable && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#EC2D94]/10 text-[#EC2D94] text-xs font-bold">
+                      ✦ Personalizável
                     </span>
-                    {selectedProduct.is_customizable && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#EC2D94]/10 text-[#EC2D94] text-xs font-bold">
-                        ✦ Personalizável
-                      </span>
-                    )}
-                  </div>
-
-                  <p className="text-xs text-slate-500">
-                    Prazo estimado de produção:{" "}
+                  )}
+                  <span className="text-xs text-slate-500">
+                    · Prazo:{" "}
                     <strong className="text-slate-700">
                       {selectedProduct.production_days}{" "}
                       {selectedProduct.production_days === 1 ? "dia" : "dias"}
                     </strong>
-                  </p>
-
-                  {selectedProduct.description && (
-                    <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">
-                      {selectedProduct.description}
-                    </p>
-                  )}
-
-                  <div className="pt-2 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-700">Quantidade</span>
-                      <div className="inline-flex items-center border border-slate-200 rounded-xl">
-                        <button
-                          type="button"
-                          onClick={() => setDetailQty((q) => Math.max(1, q - 1))}
-                          className="p-2 hover:bg-slate-100 rounded-l-xl cursor-pointer"
-                        >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-                        <span className="px-4 text-sm font-bold">{detailQty}</span>
-                        <button
-                          type="button"
-                          onClick={() => setDetailQty((q) => q + 1)}
-                          className="p-2 hover:bg-slate-100 rounded-r-xl cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {selectedProduct.is_customizable && (
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Detalhes da personalização (opcional)
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={detailNote}
-                          onChange={(e) => setDetailNote(e.target.value)}
-                          placeholder="Ex: Nome na estampa, tema, cores desejadas..."
-                          className="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0095FF]"
-                        />
-                      </div>
-                    )}
-                  </div>
+                  </span>
                 </div>
+              </div>
 
+              <div className="px-5 sm:px-6 py-4 overflow-y-auto flex-1 min-h-0 space-y-4">
+                {selectedProduct.description && (
+                  <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line break-words">
+                    {selectedProduct.description}
+                  </p>
+                )}
+
+                <div className="pt-2 border-t border-slate-100 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-700">Quantidade</span>
+                    <div className="inline-flex items-center border border-slate-200 rounded-xl bg-white">
+                      <button
+                        type="button"
+                        onClick={() => setDetailQty((q) => Math.max(1, q - 1))}
+                        className="p-2 hover:bg-slate-100 rounded-l-xl cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="px-4 text-sm font-bold">{detailQty}</span>
+                      <button
+                        type="button"
+                        onClick={() => setDetailQty((q) => q + 1)}
+                        className="p-2 hover:bg-slate-100 rounded-r-xl cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {selectedProduct.is_customizable && (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Detalhes da personalização (opcional)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={detailNote}
+                        onChange={(e) => setDetailNote(e.target.value)}
+                        placeholder="Ex: Nome na estampa, tema, cores desejadas..."
+                        className="w-full text-xs px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0095FF]"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="px-5 sm:px-6 py-4 border-t border-slate-100 bg-slate-50/80 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
