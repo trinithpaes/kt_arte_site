@@ -4,8 +4,12 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
   Award,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
+  ExternalLink,
+  HelpCircle,
   Instagram,
   Lock,
   Mail,
@@ -16,6 +20,7 @@ import {
   Palette,
   Plus,
   Search,
+  Share2,
   ShoppingBag,
   Sparkles,
   Trash2,
@@ -32,6 +37,58 @@ interface CartItem {
 }
 
 const CART_STORAGE_KEY = "kt_artes_store_cart";
+
+const HOW_IT_WORKS_STEPS = [
+  {
+    step: "01",
+    title: "Escolha no catálogo",
+    description:
+      "Navegue pelos produtos, adicione ao carrinho com os detalhes desejados e envie sua solicitação direto pelo WhatsApp.",
+    accent: "from-[#EC2D94] to-[#7C3AED]",
+  },
+  {
+    step: "02",
+    title: "Montamos e aprovamos a arte",
+    description:
+      "Recebemos sua logo, nome, foto ou ideia, preparamos a arte exclusiva e enviamos a prévia para sua aprovação antes de produzir.",
+    accent: "from-[#7C3AED] to-[#0095FF]",
+  },
+  {
+    step: "03",
+    title: "Produção e entrega",
+    description:
+      "Após a aprovação da arte e confirmação do pagamento/sinal, produzimos com acabamento artesanal para retirada ou envio combinado.",
+    accent: "from-[#0095FF] to-[#06B6D4]",
+  },
+];
+
+const FAQ_ITEMS = [
+  {
+    question: "Como envio minha foto, logomarca ou tema para personalizar?",
+    answer:
+      "É bem simples! Depois de escolher os produtos aqui no site e clicar em enviar pelo WhatsApp, nossa equipe te atende na conversa para receber sua imagem, logo, nome ou referência.",
+  },
+  {
+    question: "Vocês mostram a arte antes de estampar ou imprimir?",
+    answer:
+      "Sim! Sempre enviamos uma prévia digital da arte pelo WhatsApp para você conferir cores, nomes e detalhes. Só iniciamos a produção após a sua aprovação.",
+  },
+  {
+    question: "Qual é o prazo de produção dos personalizados?",
+    answer:
+      "Cada produto exibe o prazo estimado na página do catálogo (geralmente de 2 a 5 dias úteis após aprovação da arte). Para pedidos urgentes ou em grande quantidade, consulte nossa agenda pelo WhatsApp.",
+  },
+  {
+    question: "Quais formas de pagamento vocês aceitam? Precisa de sinal?",
+    answer:
+      "Aceitamos PIX, dinheiro e cartões. Por se tratar de itens feitos sob encomenda e personalizados exclusivamente para você, a produção é iniciada mediante confirmação do sinal ou pagamento combinado no atendimento.",
+  },
+  {
+    question: "Como funciona a retirada ou entrega dos pedidos?",
+    answer:
+      "Você pode retirar pessoalmente em Macaé-RJ (Barra de Macaé) ou combinar entrega/envio com nossa equipe pelo WhatsApp no momento do orçamento.",
+  },
+];
 
 export default function StoreHomePage() {
   const [store, setStore] = useState<StoreSettings | null>(null);
@@ -51,6 +108,8 @@ export default function StoreHomePage() {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [detailQty, setDetailQty] = useState<number>(1);
   const [detailNote, setDetailNote] = useState<string>("");
+  const [copiedProductId, setCopiedProductId] = useState<string | null>(null);
+  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
   useEffect(() => {
     try {
@@ -163,6 +222,34 @@ export default function StoreHomePage() {
     setSelectedProduct(product);
     setDetailQty(1);
     setDetailNote("");
+  }
+
+  async function handleShareProduct(product: Product) {
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "https://ktartes.com.br";
+    const url = `${origin}/produto/${product.id}`;
+    const storeName = store?.store_name || "KT.artes";
+    const title = `${product.name} — ${storeName}`;
+    const text = `Olha esse produto personalizado na ${storeName}: ${product.name} (${formatBRL(product.price)})`;
+
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({ title, text, url });
+        return;
+      } catch {
+        // fallback para copiar link
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedProductId(product.id);
+      setTimeout(() => {
+        setCopiedProductId((current) => (current === product.id ? null : current));
+      }, 2500);
+    } catch {
+      window.prompt("Copie o link deste produto:", url);
+    }
   }
 
   function updateQuantity(productId: string, delta: number) {
@@ -604,13 +691,28 @@ export default function StoreHomePage() {
                           {formatBRL(product.price)}
                         </span>
                       </div>
-                      <button
-                        onClick={() => addToCart(product)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0A143B] hover:bg-[#EC2D94] text-white text-xs font-bold shadow-sm transition cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        Adicionar
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleShareProduct(product)}
+                          title="Compartilhar link do produto"
+                          aria-label={`Compartilhar ${product.name}`}
+                          className="p-2.5 rounded-xl border border-slate-200 hover:border-[#0095FF] hover:text-[#0077E6] text-slate-500 transition cursor-pointer"
+                        >
+                          {copiedProductId === product.id ? (
+                            <Check className="w-4 h-4 text-emerald-600" />
+                          ) : (
+                            <Share2 className="w-4 h-4" />
+                          )}
+                        </button>
+                        <button
+                          onClick={() => addToCart(product)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#0A143B] hover:bg-[#EC2D94] text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Adicionar
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </article>
@@ -619,6 +721,103 @@ export default function StoreHomePage() {
           </div>
         )}
       </main>
+
+      {/* Como Funciona seu Pedido */}
+      <section
+        id="como-funciona"
+        className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-6 pb-8"
+      >
+        <div className="rounded-3xl bg-white border border-slate-200/80 shadow-[0_10px_30px_rgba(10,20,59,0.04)] p-6 sm:p-10">
+          <div className="text-center max-w-2xl mx-auto mb-8">
+            <span className="text-xs font-extrabold uppercase tracking-wider text-[#EC2D94]">
+              Passo a passo simples
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0B1437] mt-1">
+              Como funciona seu pedido personalizado
+            </h2>
+            <p className="text-sm text-slate-500 mt-2">
+              Atendimento direto, transparente e com aprovação prévia da arte antes de ir para a
+              produção.
+            </p>
+          </div>
+
+          <div className="grid md:grid-cols-3 gap-6">
+            {HOW_IT_WORKS_STEPS.map((item) => (
+              <div
+                key={item.step}
+                className="relative rounded-2xl bg-[#F6F8FC] border border-slate-200/70 p-6 space-y-3"
+              >
+                <span
+                  className={`inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-gradient-to-br ${item.accent} text-white font-extrabold text-sm shadow-md`}
+                >
+                  {item.step}
+                </span>
+                <h3 className="text-base font-extrabold text-[#0B1437]">{item.title}</h3>
+                <p className="text-sm text-slate-600 leading-relaxed">{item.description}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Dúvidas Frequentes (FAQ) */}
+      <section id="duvidas" className="max-w-4xl w-full mx-auto px-4 sm:px-6 py-8">
+        <div className="text-center mb-7">
+          <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#0077E6]">
+            <HelpCircle className="w-3.5 h-3.5" />
+            Tire suas dúvidas
+          </span>
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0B1437] mt-1">
+            Perguntas Frequentes
+          </h2>
+        </div>
+
+        <div className="space-y-3">
+          {FAQ_ITEMS.map((faq, idx) => {
+            const isOpen = openFaqIdx === idx;
+            return (
+              <div
+                key={faq.question}
+                className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs"
+              >
+                <button
+                  type="button"
+                  onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
+                  className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left font-bold text-sm sm:text-base text-[#0B1437] hover:bg-slate-50/70 transition cursor-pointer"
+                >
+                  <span>{faq.question}</span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-[#0077E6] shrink-0 transition-transform duration-200 ${
+                      isOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+                {isOpen && (
+                  <div className="px-5 pb-4 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
+                    {faq.answer}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {cleanWhatsApp && (
+          <div className="mt-7 text-center">
+            <a
+              href={`https://wa.me/${cleanWhatsApp}?text=${encodeURIComponent(
+                `Olá, ${store?.store_name || "KT.artes"}! Tenho uma dúvida sobre um pedido personalizado.`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md transition"
+            >
+              <MessageCircle className="w-4 h-4" />
+              Ainda tem dúvidas? Fale com a gente no WhatsApp
+            </a>
+          </div>
+        )}
+      </section>
 
       {/* Footer Institucional */}
       <footer className="bg-[#070E2B] text-slate-300 mt-16 border-t border-white/10">
@@ -750,9 +949,35 @@ export default function StoreHomePage() {
               <div className="px-5 sm:px-6 pt-5 pb-4 border-b border-slate-100 shrink-0 space-y-2.5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-1.5 min-w-0">
-                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#0A143B] text-[11px] font-bold text-white">
-                      {selectedProduct.category}
-                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#0A143B] text-[11px] font-bold text-white">
+                        {selectedProduct.category}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleShareProduct(selectedProduct)}
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-200 hover:border-[#0095FF] hover:text-[#0077E6] text-[11px] font-semibold text-slate-600 transition cursor-pointer"
+                      >
+                        {copiedProductId === selectedProduct.id ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-600" />
+                            Link copiado!
+                          </>
+                        ) : (
+                          <>
+                            <Share2 className="w-3 h-3" />
+                            Compartilhar
+                          </>
+                        )}
+                      </button>
+                      <Link
+                        href={`/produto/${selectedProduct.id}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border border-slate-200 hover:border-[#0095FF] hover:text-[#0077E6] text-[11px] font-semibold text-slate-600 transition"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        Página do produto
+                      </Link>
+                    </div>
                     <h3 className="text-lg sm:text-xl font-extrabold text-[#0B1437] leading-snug break-words">
                       {selectedProduct.name}
                     </h3>

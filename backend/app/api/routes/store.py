@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, Query
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -44,6 +46,23 @@ def list_public_products(
             | Product.category.ilike(term)
         )
     return list(db.scalars(stmt).all())
+
+
+@router.get("/store/products/{product_id}", response_model=PublicProductResponse)
+def get_public_product(
+    product_id: uuid.UUID,
+    db: Session = Depends(get_db),
+):
+    product = db.scalar(
+        select(Product).where(
+            Product.id == product_id,
+            Product.is_active.is_(True),
+            Product.is_published.is_(True),
+        )
+    )
+    if not product:
+        raise HTTPException(status_code=404, detail="Produto não encontrado ou indisponível.")
+    return product
 
 
 @router.get("/store/categories", response_model=list[str])

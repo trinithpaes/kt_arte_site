@@ -156,6 +156,11 @@ def test_full_business_flow_store_quote_pdf_sale_production_cash_reports(client,
     pub_products = client.get("/api/v1/store/products").json()
     assert len(pub_products) == 1
 
+    pub_detail = client.get(f"/api/v1/store/products/{product['id']}")
+    assert pub_detail.status_code == 200
+    assert pub_detail.json()["name"] == product["name"]
+    assert "unit_cost" not in pub_detail.json()
+
     # Abrir caixa com R$ 100,00
     assert (
         client.post(
