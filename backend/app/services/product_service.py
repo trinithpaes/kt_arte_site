@@ -138,6 +138,8 @@ class ProductService:
             price=product.price,
             image_url=product.image_url or (gallery[0] if gallery else None),
             gallery_images=gallery,
+            variations=list(product.variations or []),
+            variation_note=product.variation_note,
             is_customizable=product.is_customizable,
             production_days=product.production_days,
             is_published=product.is_published,

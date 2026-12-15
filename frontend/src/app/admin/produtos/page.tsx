@@ -14,6 +14,7 @@ import {
   Package,
   Plus,
   Search,
+  SlidersHorizontal,
   Star,
   Trash2,
   Upload,
@@ -32,6 +33,30 @@ const SAVED_CATEGORIES_KEY = "kt_artes_product_categories";
 const LAST_CATEGORY_KEY = "kt_artes_last_product_category";
 const NEW_CATEGORY_SENTINEL = "__new_category__";
 const MAX_GALLERY_IMAGES = 8;
+const DEFAULT_COLOR_WHATSAPP_NOTE =
+  "Cores disponíveis sob consulta pelo WhatsApp — envie mensagem para conferir as cores em estoque!";
+
+interface VariationDraftGroup {
+  name: string;
+  optionsText: string;
+}
+
+function parseOptionsText(text: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  text
+    .split(/[,;\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .forEach((opt) => {
+      const key = opt.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(opt);
+      }
+    });
+  return out;
+}
 
 interface RecipeDraftItem {
   raw_material_id: string;
@@ -58,6 +83,8 @@ export default function ProductsPage() {
   const [extraCost, setExtraCost] = useState("");
   const [galleryImages, setGalleryImages] = useState<string[]>([]);
   const [newImageUrl, setNewImageUrl] = useState("");
+  const [variationDrafts, setVariationDrafts] = useState<VariationDraftGroup[]>([]);
+  const [variationNote, setVariationNote] = useState("");
   const [productionDays, setProductionDays] = useState("3");
   const [isCustomizable, setIsCustomizable] = useState(true);
   const [isPublished, setIsPublished] = useState(true);
@@ -202,6 +229,8 @@ export default function ProductsPage() {
     setExtraCost("");
     setGalleryImages([]);
     setNewImageUrl("");
+    setVariationDrafts([]);
+    setVariationNote("");
     setProductionDays("3");
     setIsCustomizable(true);
     setIsPublished(true);
@@ -228,6 +257,13 @@ export default function ProductsPage() {
     setExtraCost(extraNum > 0 ? formatBRLInput(extraNum) : "");
     setGalleryImages(existingGallery);
     setNewImageUrl("");
+    setVariationDrafts(
+      (p.variations || []).map((v) => ({
+        name: v.name,
+        optionsText: v.options.join(", "),
+      }))
+    );
+    setVariationNote(p.variation_note || "");
     setProductionDays(String(p.production_days));
     setIsCustomizable(p.is_customizable);
     setIsPublished(p.is_published);
@@ -348,6 +384,29 @@ export default function ProductsPage() {
     setGalleryImages((prev) => prev.filter((_, i) => i !== index));
   }
 
+  function addVariationPreset(groupName: string, options: string[]) {
+    setVariationDrafts((prev) => {
+      const existingIdx = prev.findIndex(
+        (g) => g.name.trim().toLowerCase() === groupName.trim().toLowerCase()
+      );
+      if (existingIdx >= 0) {
+        const merged = parseOptionsText(
+          `${prev[existingIdx].optionsText}, ${options.join(", ")}`
+        );
+        return prev.map((g, i) =>
+          i === existingIdx ? { ...g, optionsText: merged.join(", ") } : g
+        );
+      }
+      if (prev.length >= 5) return prev;
+      return [...prev, { name: groupName, optionsText: options.join(", ") }];
+    });
+  }
+
+  function addBlankVariation() {
+    if (variationDrafts.length >= 5) return;
+    setVariationDrafts((prev) => [...prev, { name: "", optionsText: "" }]);
+  }
+
   async function handleSave(e: FormEvent) {
     e.preventDefault();
     setFeedback(null);
@@ -375,6 +434,13 @@ export default function ProductsPage() {
       finalGallery.push(pendingUrl);
     }
 
+    const cleanedVariations = variationDrafts
+      .map((g) => ({
+        name: g.name.trim(),
+        options: parseOptionsText(g.optionsText),
+      }))
+      .filter((g) => g.name && g.options.length > 0);
+
     const body = {
       name: name.trim(),
       category: cleanCategory,
@@ -383,6 +449,8 @@ export default function ProductsPage() {
       extra_cost: parseBRLInput(extraCost),
       image_url: finalGallery[0] || null,
       gallery_images: finalGallery,
+      variations: cleanedVariations,
+      variation_note: variationNote.trim() || null,
       production_days: Number(productionDays || 0),
       is_customizable: isCustomizable,
       is_published: isPublished,
@@ -600,6 +668,14 @@ export default function ProductsPage() {
                                 <span className="inline-flex items-center gap-1 text-[#EC2D94] font-medium">
                                   <Images className="w-3 h-3" />
                                   {photoCount} fotos
+                                </span>
+                              )}
+                              {p.variations && p.variations.length > 0 && (
+                                <span className="inline-flex items-center gap-1 text-violet-700 font-medium">
+                                  <SlidersHorizontal className="w-3 h-3" />
+                                  {p.variations
+                                    .map((v) => `${v.name}: ${v.options.join("/")}`)
+                                    .join(" · ")}
                                 </span>
                               )}
                               {recipeCount > 0 && (
@@ -1187,6 +1263,161 @@ export default function ProductsPage() {
                   >
                     + URL
                   </button>
+                </div>
+              </div>
+
+              {/* Variações (Tamanhos, Modelos...) e aviso de cores sob consulta */}
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <SlidersHorizontal className="w-4 h-4 text-violet-600" />
+                    <span className="text-xs font-bold uppercase text-slate-700">
+                      Variações na Loja (Tamanhos, Modelos...)
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => addVariationPreset("Tamanho", ["P", "M", "G", "GG"])}
+                      className="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:border-violet-400 text-[11px] font-bold text-slate-700 cursor-pointer"
+                    >
+                      + P / M / G / GG
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addVariationPreset("Tamanho", ["P", "M", "G", "GG", "XG"])
+                      }
+                      className="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:border-violet-400 text-[11px] font-bold text-slate-700 cursor-pointer"
+                    >
+                      + P até XG
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addVariationPreset("Tamanho Infantil", [
+                          "2",
+                          "4",
+                          "6",
+                          "8",
+                          "10",
+                          "12",
+                        ])
+                      }
+                      className="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:border-violet-400 text-[11px] font-bold text-slate-700 cursor-pointer"
+                    >
+                      + Infantil
+                    </button>
+                    <button
+                      type="button"
+                      onClick={addBlankVariation}
+                      disabled={variationDrafts.length >= 5}
+                      className="text-xs font-bold text-violet-700 hover:underline disabled:opacity-40 cursor-pointer ml-1"
+                    >
+                      + Personalizada
+                    </button>
+                  </div>
+                </div>
+
+                {variationDrafts.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Nenhuma variação obrigatória. Use os atalhos acima (ex.:{" "}
+                    <strong>+ P / M / G / GG</strong>) para o cliente escolher o tamanho na loja
+                    antes de enviar pelo WhatsApp.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {variationDrafts.map((group, idx) => {
+                      const previewOpts = parseOptionsText(group.optionsText);
+                      return (
+                        <div
+                          key={idx}
+                          className="bg-white p-3 rounded-xl border border-slate-200 space-y-2"
+                        >
+                          <div className="grid sm:grid-cols-12 gap-2 items-center">
+                            <div className="sm:col-span-4">
+                              <input
+                                value={group.name}
+                                onChange={(e) =>
+                                  setVariationDrafts((prev) =>
+                                    prev.map((g, i) =>
+                                      i === idx ? { ...g, name: e.target.value } : g
+                                    )
+                                  )
+                                }
+                                placeholder="Nome (ex: Tamanho)"
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold"
+                              />
+                            </div>
+                            <div className="sm:col-span-7">
+                              <input
+                                value={group.optionsText}
+                                onChange={(e) =>
+                                  setVariationDrafts((prev) =>
+                                    prev.map((g, i) =>
+                                      i === idx ? { ...g, optionsText: e.target.value } : g
+                                    )
+                                  )
+                                }
+                                placeholder="Opções separadas por vírgula (ex: P, M, G, GG)"
+                                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                              />
+                            </div>
+                            <div className="sm:col-span-1 text-right">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setVariationDrafts((prev) =>
+                                    prev.filter((_, i) => i !== idx)
+                                  )
+                                }
+                                title="Remover variação"
+                                className="p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          {previewOpts.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {previewOpts.map((opt) => (
+                                <span
+                                  key={opt}
+                                  className="px-2 py-0.5 rounded-md bg-violet-50 border border-violet-200 text-[11px] font-bold text-violet-800"
+                                >
+                                  {opt}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-slate-200 space-y-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(variationNote.trim())}
+                      onChange={(e) =>
+                        setVariationNote(
+                          e.target.checked ? DEFAULT_COLOR_WHATSAPP_NOTE : ""
+                        )
+                      }
+                    />
+                    Avisar cliente para consultar cores disponíveis pelo WhatsApp
+                  </label>
+                  {Boolean(variationNote.trim()) && (
+                    <input
+                      value={variationNote}
+                      onChange={(e) => setVariationNote(e.target.value)}
+                      maxLength={255}
+                      placeholder={DEFAULT_COLOR_WHATSAPP_NOTE}
+                      className="w-full px-3 py-1.5 rounded-lg border border-emerald-300 bg-white text-xs text-slate-700"
+                    />
+                  )}
                 </div>
               </div>
 

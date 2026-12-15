@@ -28,17 +28,17 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch, resolveImageUrl } from "@/lib/api";
+import {
+  CART_STORAGE_KEY,
+  type CartItem,
+  buildCartKey,
+  formatVariationsSummary,
+  getCartItemKey,
+  getMissingVariationNames,
+} from "@/lib/cart";
 import ProductGallery from "@/components/ProductGallery";
 import { formatBRL } from "@/lib/format";
 import type { Product, StoreSettings } from "@/types";
-
-interface CartItem {
-  product: Product;
-  quantity: number;
-  customNote: string;
-}
-
-const CART_STORAGE_KEY = "kt_artes_store_cart";
 
 const HOW_IT_WORKS_STEPS = [
   {
@@ -110,6 +110,8 @@ export default function StoreHomePage() {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [detailQty, setDetailQty] = useState<number>(1);
   const [detailNote, setDetailNote] = useState<string>("");
+  const [detailVariations, setDetailVariations] = useState<Record<string, string>>({});
+  const [detailVariationError, setDetailVariationError] = useState<string | null>(null);
   const [copiedProductId, setCopiedProductId] = useState<string | null>(null);
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
@@ -199,14 +201,25 @@ export default function StoreHomePage() {
     [cart]
   );
 
-  function addToCart(product: Product, qty = 1, customNote = "") {
+  function addToCart(
+    product: Product,
+    qty = 1,
+    customNote = "",
+    selectedVariations?: Record<string, string>
+  ) {
+    const cleanVars =
+      selectedVariations && Object.keys(selectedVariations).length > 0
+        ? selectedVariations
+        : undefined;
+    const key = buildCartKey(product.id, cleanVars);
     setCart((prev) => {
-      const existing = prev.find((i) => i.product.id === product.id);
+      const existing = prev.find((i) => getCartItemKey(i) === key);
       if (existing) {
         return prev.map((i) =>
-          i.product.id === product.id
+          getCartItemKey(i) === key
             ? {
                 ...i,
+                cartKey: key,
                 quantity: i.quantity + qty,
                 customNote: customNote.trim()
                   ? [i.customNote, customNote.trim()].filter(Boolean).join(" | ")
@@ -215,7 +228,16 @@ export default function StoreHomePage() {
             : i
         );
       }
-      return [...prev, { product, quantity: qty, customNote: customNote.trim() }];
+      return [
+        ...prev,
+        {
+          cartKey: key,
+          product,
+          quantity: qty,
+          customNote: customNote.trim(),
+          selectedVariations: cleanVars,
+        },
+      ];
     });
     setCartOpen(true);
   }
@@ -224,6 +246,8 @@ export default function StoreHomePage() {
     setSelectedProduct(product);
     setDetailQty(1);
     setDetailNote("");
+    setDetailVariations({});
+    setDetailVariationError(null);
   }
 
   async function handleShareProduct(product: Product) {
@@ -254,11 +278,11 @@ export default function StoreHomePage() {
     }
   }
 
-  function updateQuantity(productId: string, delta: number) {
+  function updateQuantity(itemKey: string, delta: number) {
     setCart((prev) =>
       prev
         .map((item) =>
-          item.product.id === productId
+          getCartItemKey(item) === itemKey
             ? { ...item, quantity: item.quantity + delta }
             : item
         )
@@ -266,16 +290,16 @@ export default function StoreHomePage() {
     );
   }
 
-  function updateCustomNote(productId: string, customNote: string) {
+  function updateCustomNote(itemKey: string, customNote: string) {
     setCart((prev) =>
       prev.map((item) =>
-        item.product.id === productId ? { ...item, customNote } : item
+        getCartItemKey(item) === itemKey ? { ...item, customNote } : item
       )
     );
   }
 
-  function removeFromCart(productId: string) {
-    setCart((prev) => prev.filter((item) => item.product.id !== productId));
+  function removeFromCart(itemKey: string) {
+    setCart((prev) => prev.filter((item) => getCartItemKey(item) !== itemKey));
   }
 
   function handleSendWhatsApp() {
@@ -292,11 +316,17 @@ export default function StoreHomePage() {
     }
 
     lines.push("*Itens escolhidos:*");
+    let hasColorConsult = false;
     cart.forEach((item, index) => {
       const subtotal = Number(item.product.price) * item.quantity;
+      const varsSummary = formatVariationsSummary(item.selectedVariations);
+      if (item.product.variation_note) hasColorConsult = true;
       lines.push(
         `${index + 1}. *${item.product.name}* — ${item.quantity}x ${formatBRL(item.product.price)} = ${formatBRL(subtotal)}`
       );
+      if (varsSummary) {
+        lines.push(`   _Opções:_ ${varsSummary}`);
+      }
       if (item.customNote.trim()) {
         lines.push(`   _Personalização:_ ${item.customNote.trim()}`);
       }
@@ -304,6 +334,10 @@ export default function StoreHomePage() {
 
     lines.push("");
     lines.push(`*Total estimado:* ${formatBRL(cartTotal)}`);
+
+    if (hasColorConsult) {
+      lines.push("_Gostaria também de confirmar as cores disponíveis!_");
+    }
 
     if (generalNotes.trim()) {
       lines.push(`*Observações:* ${generalNotes.trim()}`);
@@ -696,6 +730,18 @@ export default function StoreHomePage() {
                         {product.description}
                       </p>
                     )}
+                    {product.variations && product.variations.length > 0 && (
+                      <div className="mt-2.5 flex flex-wrap gap-1">
+                        {product.variations.map((group) => (
+                          <span
+                            key={group.name}
+                            className="px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-bold text-slate-700"
+                          >
+                            {group.name}: {group.options.join(" · ")}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     <div className="mt-5 pt-4 border-t border-slate-100 flex items-end justify-between gap-2">
                       <div>
                         <span className="text-[11px] text-slate-400 block">
@@ -721,11 +767,17 @@ export default function StoreHomePage() {
                           )}
                         </button>
                         <button
-                          onClick={() => addToCart(product)}
+                          onClick={() =>
+                            product.variations && product.variations.length > 0
+                              ? openProductDetail(product)
+                              : addToCart(product)
+                          }
                           className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#0A143B] hover:bg-[#EC2D94] text-white text-xs font-bold shadow-sm transition cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
-                          Adicionar
+                          {product.variations && product.variations.length > 0
+                            ? "Escolher"
+                            : "Adicionar"}
                         </button>
                       </div>
                     </div>
@@ -1032,6 +1084,63 @@ export default function StoreHomePage() {
                 )}
 
                 <div className="pt-2 border-t border-slate-100 space-y-3">
+                  {selectedProduct.variations && selectedProduct.variations.length > 0 && (
+                    <div className="space-y-3">
+                      {selectedProduct.variations.map((group) => (
+                        <div key={group.name} className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-slate-700">
+                              {group.name} *
+                            </span>
+                            {detailVariations[group.name] && (
+                              <span className="text-[11px] font-bold text-[#0077E6]">
+                                Selecionado: {detailVariations[group.name]}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {group.options.map((opt) => {
+                              const isSelected = detailVariations[group.name] === opt;
+                              return (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  onClick={() => {
+                                    setDetailVariations((prev) => ({
+                                      ...prev,
+                                      [group.name]: opt,
+                                    }));
+                                    setDetailVariationError(null);
+                                  }}
+                                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                                    isSelected
+                                      ? "bg-[#0A143B] text-white border-[#0A143B] shadow-xs"
+                                      : "bg-white text-slate-700 border-slate-300 hover:border-[#0095FF] hover:text-[#0077E6]"
+                                  }`}
+                                >
+                                  {opt}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {selectedProduct.variation_note && (
+                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-start gap-2">
+                      <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <span>{selectedProduct.variation_note}</span>
+                    </div>
+                  )}
+
+                  {detailVariationError && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                      {detailVariationError}
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-700">Quantidade</span>
                     <div className="inline-flex items-center border border-slate-200 rounded-xl bg-white">
@@ -1074,7 +1183,17 @@ export default function StoreHomePage() {
                 <button
                   type="button"
                   onClick={() => {
-                    addToCart(selectedProduct, detailQty, detailNote);
+                    const missing = getMissingVariationNames(
+                      selectedProduct,
+                      detailVariations
+                    );
+                    if (missing.length > 0) {
+                      setDetailVariationError(
+                        `Por favor, selecione: ${missing.join(", ")}.`
+                      );
+                      return;
+                    }
+                    addToCart(selectedProduct, detailQty, detailNote, detailVariations);
                     setSelectedProduct(null);
                   }}
                   className="w-full py-3 px-4 rounded-xl kt-gradient kt-gradient-hover text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
@@ -1118,59 +1237,68 @@ export default function StoreHomePage() {
                 </div>
               ) : (
                 <>
-                  {cart.map((item) => (
-                    <div
-                      key={item.product.id}
-                      className="border border-slate-200 rounded-2xl p-3.5 space-y-2.5 bg-slate-50/40"
-                    >
-                      <div className="flex justify-between gap-2">
-                        <div>
-                          <p className="font-bold text-sm text-[#0B1437]">
-                            {item.product.name}
-                          </p>
-                          <p className="text-xs text-[#0077E6] font-bold">
-                            {formatBRL(item.product.price)} cada
-                          </p>
-                        </div>
-                        <button
-                          onClick={() => removeFromCart(item.product.id)}
-                          className="text-slate-400 hover:text-[#EC2D94] p-1 cursor-pointer"
-                          title="Remover"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <div className="inline-flex items-center bg-white border border-slate-200 rounded-xl">
+                  {cart.map((item) => {
+                    const itemKey = getCartItemKey(item);
+                    const varsSummary = formatVariationsSummary(item.selectedVariations);
+                    return (
+                      <div
+                        key={itemKey}
+                        className="border border-slate-200 rounded-2xl p-3.5 space-y-2.5 bg-slate-50/40"
+                      >
+                        <div className="flex justify-between gap-2">
+                          <div>
+                            <p className="font-bold text-sm text-[#0B1437]">
+                              {item.product.name}
+                            </p>
+                            {varsSummary && (
+                              <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-[#0A143B]/10 text-[#0A143B] text-[11px] font-bold">
+                                {varsSummary}
+                              </span>
+                            )}
+                            <p className="text-xs text-[#0077E6] font-bold mt-0.5">
+                              {formatBRL(item.product.price)} cada
+                            </p>
+                          </div>
                           <button
-                            onClick={() => updateQuantity(item.product.id, -1)}
-                            className="p-1.5 hover:bg-slate-100 rounded-l-xl cursor-pointer"
+                            onClick={() => removeFromCart(itemKey)}
+                            className="text-slate-400 hover:text-[#EC2D94] p-1 cursor-pointer"
+                            title="Remover"
                           >
-                            <Minus className="w-3.5 h-3.5" />
-                          </button>
-                          <span className="px-3 text-sm font-bold">{item.quantity}</span>
-                          <button
-                            onClick={() => updateQuantity(item.product.id, 1)}
-                            className="p-1.5 hover:bg-slate-100 rounded-r-xl cursor-pointer"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
-                        <span className="text-sm font-extrabold text-[#0B1437]">
-                          {formatBRL(Number(item.product.price) * item.quantity)}
-                        </span>
-                      </div>
 
-                      <input
-                        type="text"
-                        value={item.customNote}
-                        onChange={(e) => updateCustomNote(item.product.id, e.target.value)}
-                        placeholder="Detalhes da personalização (nome, cor, tema...)"
-                        className="w-full text-xs px-3 py-2 rounded-xl bg-white border border-slate-200 focus:outline-none focus:border-[#0095FF]"
-                      />
-                    </div>
-                  ))}
+                        <div className="flex items-center justify-between">
+                          <div className="inline-flex items-center bg-white border border-slate-200 rounded-xl">
+                            <button
+                              onClick={() => updateQuantity(itemKey, -1)}
+                              className="p-1.5 hover:bg-slate-100 rounded-l-xl cursor-pointer"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="px-3 text-sm font-bold">{item.quantity}</span>
+                            <button
+                              onClick={() => updateQuantity(itemKey, 1)}
+                              className="p-1.5 hover:bg-slate-100 rounded-r-xl cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <span className="text-sm font-extrabold text-[#0B1437]">
+                            {formatBRL(Number(item.product.price) * item.quantity)}
+                          </span>
+                        </div>
+
+                        <input
+                          type="text"
+                          value={item.customNote}
+                          onChange={(e) => updateCustomNote(itemKey, e.target.value)}
+                          placeholder="Detalhes da personalização (nome, cor, tema...)"
+                          className="w-full text-xs px-3 py-2 rounded-xl bg-white border border-slate-200 focus:outline-none focus:border-[#0095FF]"
+                        />
+                      </div>
+                    );
+                  })}
 
                   <div className="pt-2 space-y-2.5 border-t border-slate-200">
                     <div>

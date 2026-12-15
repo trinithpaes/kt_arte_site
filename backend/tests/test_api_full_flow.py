@@ -154,11 +154,17 @@ def test_full_business_flow_store_quote_pdf_sale_production_cash_reports(client,
                 "https://cdn.exemplo.com/caneca-costas.png",
                 "https://cdn.exemplo.com/caneca-detalhe.png",
             ],
+            "variations": [
+                {"name": "Tamanho", "options": ["P", "M", "G", "GG"]},
+            ],
+            "variation_note": "Cores disponíveis sob consulta pelo WhatsApp.",
             "is_published": True,
         },
     ).json()
     assert product["image_url"] == "https://cdn.exemplo.com/caneca-frente.png"
     assert len(product["gallery_images"]) == 3
+    assert product["variations"] == [{"name": "Tamanho", "options": ["P", "M", "G", "GG"]}]
+    assert product["variation_note"] == "Cores disponíveis sob consulta pelo WhatsApp."
 
     pub_products = client.get("/api/v1/store/products").json()
     assert len(pub_products) == 1
@@ -166,6 +172,8 @@ def test_full_business_flow_store_quote_pdf_sale_production_cash_reports(client,
     pub_detail = client.get(f"/api/v1/store/products/{product['id']}")
     assert pub_detail.status_code == 200
     assert pub_detail.json()["name"] == product["name"]
+    assert pub_detail.json()["variations"] == [{"name": "Tamanho", "options": ["P", "M", "G", "GG"]}]
+    assert pub_detail.json()["variation_note"] == "Cores disponíveis sob consulta pelo WhatsApp."
     assert pub_detail.json()["gallery_images"] == [
         "https://cdn.exemplo.com/caneca-frente.png",
         "https://cdn.exemplo.com/caneca-costas.png",

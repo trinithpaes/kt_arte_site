@@ -57,6 +57,11 @@ export interface ProductMaterial {
   missing_cost: boolean;
 }
 
+export interface ProductVariationGroup {
+  name: string;
+  options: string[];
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -73,6 +78,8 @@ export interface Product {
   recipe_items?: ProductMaterial[];
   image_url: string | null;
   gallery_images?: string[];
+  variations?: ProductVariationGroup[];
+  variation_note?: string | null;
   is_customizable: boolean;
   production_days: number;
   is_published: boolean;

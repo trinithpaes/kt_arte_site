@@ -54,6 +54,13 @@ class Product(Base):
         default=list,
         server_default=text("'[]'::jsonb"),
     )
+    variations: Mapped[list[dict]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    variation_note: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_customizable: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
