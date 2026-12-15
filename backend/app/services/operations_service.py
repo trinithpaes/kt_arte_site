@@ -597,6 +597,7 @@ class ProductionService:
         return ProductionOrderResponse(
             id=order.id,
             order_number=order.order_number,
+            tracking_code=order.tracking_code,
             sale_id=order.sale_id,
             customer_id=order.customer_id,
             customer_name=order.customer_name,
@@ -625,6 +626,7 @@ class ProductionService:
             stmt = stmt.where(
                 ProductionOrder.title.ilike(term)
                 | ProductionOrder.customer_name.ilike(term)
+                | ProductionOrder.tracking_code.ilike(term)
             )
         orders = list(self.db.scalars(stmt).all())
         consumed_map = self._load_consumed([o.id for o in orders])

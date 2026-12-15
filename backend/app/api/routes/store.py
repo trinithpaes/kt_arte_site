@@ -7,10 +7,12 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_admin
 from app.database.connection import get_db
 from app.models.product import Product
+from app.models.production_order import ProductionOrder
 from app.models.store_settings import StoreSettings
 from app.models.user import User
 from app.schemas.auth import StoreSettingsResponse, StoreSettingsUpdate
 from app.schemas.catalog import PublicProductResponse
+from app.schemas.operations import PublicOrderTrackingResponse
 from app.services.bootstrap_service import ensure_initial_data
 
 router = APIRouter(tags=["Loja Pública e Configurações"])
@@ -74,6 +76,49 @@ def list_public_categories(db: Session = Depends(get_db)):
         .order_by(Product.category.asc())
     )
     return [cat for cat in db.scalars(stmt).all() if cat]
+
+
+def _mask_customer_name(full_name: str) -> str:
+    parts = [p for p in (full_name or "").strip().split() if p]
+    if not parts:
+        return "Cliente"
+    if len(parts) == 1:
+        return parts[0]
+    return f"{parts[0]} {parts[-1][0].upper()}."
+
+
+@router.get("/store/track/{tracking_code}", response_model=PublicOrderTrackingResponse)
+def track_order_public(
+    tracking_code: str,
+    db: Session = Depends(get_db),
+):
+    normalized = tracking_code.strip().upper()
+    if not normalized:
+        raise HTTPException(
+            status_code=404,
+            detail="Informe um código de acompanhamento válido (ex.: KT-A1B2C3).",
+        )
+    order = db.scalar(
+        select(ProductionOrder).where(ProductionOrder.tracking_code == normalized)
+    )
+    if not order:
+        raise HTTPException(
+            status_code=404,
+            detail="Pedido não encontrado. Confira o código informado (ex.: KT-A1B2C3).",
+        )
+    store = db.scalar(select(StoreSettings).limit(1))
+    return PublicOrderTrackingResponse(
+        tracking_code=order.tracking_code,
+        order_number=order.order_number,
+        customer_name=_mask_customer_name(order.customer_name),
+        title=order.title,
+        status=order.status,
+        due_date=order.due_date,
+        created_at=order.created_at,
+        updated_at=order.updated_at,
+        store_name=store.store_name if store else "KT.artes",
+        store_whatsapp=store.whatsapp_number if store else "",
+    )
 
 
 @router.put("/settings", response_model=StoreSettingsResponse)

@@ -1,8 +1,10 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { Edit3, Plus, Search, Trash2, X } from "lucide-react";
+import { Download, Edit3, Plus, Search, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { downloadCSV } from "@/lib/csv";
+import { formatDate } from "@/lib/format";
 import type { Customer } from "@/types";
 
 export default function CustomersPage() {
@@ -109,6 +111,24 @@ export default function CustomersPage() {
     }
   }
 
+  function handleExportCsv() {
+    if (customers.length === 0) return;
+    const today = new Date().toISOString().slice(0, 10);
+    downloadCSV(
+      `clientes-kt-artes-${today}.csv`,
+      ["Nome", "Telefone/WhatsApp", "E-mail", "CPF/CNPJ", "Endereço", "Observações", "Cadastro"],
+      customers.map((c) => [
+        c.name,
+        c.phone || "",
+        c.email || "",
+        c.document || "",
+        c.address || "",
+        c.notes || "",
+        formatDate(c.created_at),
+      ])
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -118,13 +138,24 @@ export default function CustomersPage() {
             Cadastro de clientes para agilizar orçamentos, vendas e atendimento
           </p>
         </div>
-        <button
-          onClick={openNew}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl kt-gradient kt-gradient-hover shadow-sm text-white text-sm font-bold cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Novo Cliente
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={customers.length === 0}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 text-slate-700 text-sm font-bold cursor-pointer"
+          >
+            <Download className="w-4 h-4 text-[#0077E6]" />
+            Exportar CSV
+          </button>
+          <button
+            onClick={openNew}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl kt-gradient kt-gradient-hover shadow-sm text-white text-sm font-bold cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Novo Cliente
+          </button>
+        </div>
       </div>
 
       {feedback && (

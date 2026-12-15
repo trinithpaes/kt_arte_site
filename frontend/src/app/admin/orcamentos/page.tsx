@@ -13,12 +13,15 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import CurrencyInput from "@/components/CurrencyInput";
 import { apiFetch, openAuthenticatedPdf } from "@/lib/api";
 import {
   QUOTE_STATUS_LABELS,
   formatBRL,
+  formatBRLInput,
   formatDate,
   formatQty,
+  parseBRLInput,
 } from "@/lib/format";
 import type { CashRegister, Customer, Product, Quote } from "@/types";
 
@@ -94,10 +97,10 @@ export default function QuotesPage() {
 
   const draftTotal = useMemo(() => {
     const sum = items.reduce(
-      (acc, i) => acc + Number(i.quantity || 0) * Number(i.unit_price || 0),
+      (acc, i) => acc + Number(i.quantity || 0) * parseBRLInput(i.unit_price),
       0
     );
-    return Math.max(0, sum - Number(discount || 0));
+    return Math.max(0, sum - parseBRLInput(discount));
   }, [items, discount]);
 
   function openNew() {
@@ -106,10 +109,10 @@ export default function QuotesPage() {
     setCustomerName("");
     setCustomerPhone("");
     setQuoteStatus("draft");
-    setDiscount("0");
+    setDiscount("");
     setValidUntil("");
     setNotes("");
-    setItems([{ product_id: "", description: "", quantity: "1", unit_price: "0" }]);
+    setItems([{ product_id: "", description: "", quantity: "1", unit_price: "" }]);
     setModalOpen(true);
   }
 
@@ -119,7 +122,7 @@ export default function QuotesPage() {
     setCustomerName(q.customer_name);
     setCustomerPhone(q.customer_phone || "");
     setQuoteStatus(q.status);
-    setDiscount(String(Number(q.discount)));
+    setDiscount(Number(q.discount) > 0 ? formatBRLInput(q.discount) : "");
     setValidUntil(q.valid_until || "");
     setNotes(q.notes || "");
     setItems(
@@ -127,7 +130,7 @@ export default function QuotesPage() {
         product_id: i.product_id || "",
         description: i.description,
         quantity: String(Number(i.quantity)),
-        unit_price: String(Number(i.unit_price)),
+        unit_price: formatBRLInput(i.unit_price),
       }))
     );
     setModalOpen(true);
@@ -151,7 +154,7 @@ export default function QuotesPage() {
               ...item,
               product_id: prodId,
               description: prod ? prod.name : item.description,
-              unit_price: prod ? String(Number(prod.price)) : item.unit_price,
+              unit_price: prod ? formatBRLInput(prod.price) : item.unit_price,
             }
           : item
       )
@@ -166,14 +169,14 @@ export default function QuotesPage() {
       customer_name: customerName,
       customer_phone: customerPhone.trim() || null,
       status: quoteStatus,
-      discount: Number(discount || 0),
+      discount: parseBRLInput(discount),
       valid_until: validUntil || null,
       notes: notes.trim() || null,
       items: items.map((i) => ({
         product_id: i.product_id || null,
         description: i.description,
         quantity: Number(i.quantity),
-        unit_price: Number(i.unit_price),
+        unit_price: parseBRLInput(i.unit_price),
       })),
     };
     try {
@@ -270,8 +273,8 @@ export default function QuotesPage() {
           payment_method: convPayment,
           status: convStatus,
           initial_payment:
-            convStatus === "partial" && convInitialPayment
-              ? Number(convInitialPayment)
+            convStatus === "partial" && convInitialPayment.trim()
+              ? parseBRLInput(convInitialPayment)
               : null,
           create_production_order: convProduction,
           production_due_date: convDueDate || null,
@@ -486,7 +489,9 @@ export default function QuotesPage() {
                           setConvChannel("quote");
                           setConvPayment("pix");
                           setConvStatus("paid");
-                          setConvInitialPayment((Number(q.total_amount) / 2).toFixed(2));
+                          setConvInitialPayment(
+                            formatBRLInput(Number(q.total_amount) / 2)
+                          );
                           setConvProduction(true);
                           setConvDueDate("");
                         }}
@@ -654,20 +659,17 @@ export default function QuotesPage() {
                     </div>
                     <div className="col-span-6 sm:col-span-2">
                       <label className="text-[11px] text-slate-500">Preço Unit.</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
+                      <CurrencyInput
                         required
                         value={item.unit_price}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           setItems((prev) =>
                             prev.map((it, i) =>
-                              i === idx ? { ...it, unit_price: e.target.value } : it
+                              i === idx ? { ...it, unit_price: val } : it
                             )
                           )
                         }
-                        className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                        className="py-1.5 text-xs bg-white rounded-lg"
                       />
                     </div>
                     <div className="col-span-2 sm:col-span-1 text-right">
@@ -692,14 +694,7 @@ export default function QuotesPage() {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Desconto (R$)
                   </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={discount}
-                    onChange={(e) => setDiscount(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-                  />
+                  <CurrencyInput value={discount} onChange={setDiscount} />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -843,7 +838,7 @@ export default function QuotesPage() {
                       type="button"
                       onClick={() =>
                         setConvInitialPayment(
-                          (Number(convertModal.total_amount) / 2).toFixed(2)
+                          formatBRLInput(Number(convertModal.total_amount) / 2)
                         )
                       }
                       className="text-[11px] font-bold text-[#0077E6] hover:underline cursor-pointer"
@@ -851,15 +846,11 @@ export default function QuotesPage() {
                       Usar 50% ({formatBRL(Number(convertModal.total_amount) / 2)})
                     </button>
                   </div>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    max={Number(convertModal.total_amount)}
+                  <CurrencyInput
                     required
                     value={convInitialPayment}
-                    onChange={(e) => setConvInitialPayment(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-sky-300 bg-white text-sm"
+                    onChange={setConvInitialPayment}
+                    className="border-sky-300 bg-white"
                   />
                   <p className="text-[11px] text-sky-800">
                     Restante na entrega:{" "}
@@ -867,7 +858,8 @@ export default function QuotesPage() {
                       {formatBRL(
                         Math.max(
                           0,
-                          Number(convertModal.total_amount) - Number(convInitialPayment || 0)
+                          Number(convertModal.total_amount) -
+                            parseBRLInput(convInitialPayment)
                         )
                       )}
                     </strong>

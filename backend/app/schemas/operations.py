@@ -227,6 +227,7 @@ class ProductionOrderResponse(BaseModel):
 
     id: uuid.UUID
     order_number: int
+    tracking_code: str
     sale_id: uuid.UUID | None
     customer_id: uuid.UUID | None
     customer_name: str
@@ -239,6 +240,19 @@ class ProductionOrderResponse(BaseModel):
     consumed_materials: list[ConsumedMaterialItem] = []
     created_at: datetime
     updated_at: datetime
+
+
+class PublicOrderTrackingResponse(BaseModel):
+    tracking_code: str
+    order_number: int
+    customer_name: str
+    title: str
+    status: str
+    due_date: date | None
+    created_at: datetime
+    updated_at: datetime
+    store_name: str
+    store_whatsapp: str
 
 
 class RecipePreviewItem(BaseModel):

@@ -181,6 +181,7 @@ export interface ConsumedMaterial {
 export interface ProductionOrder {
   id: string;
   order_number: number;
+  tracking_code: string;
   sale_id: string | null;
   customer_id: string | null;
   customer_name: string;
@@ -193,6 +194,19 @@ export interface ProductionOrder {
   consumed_materials: ConsumedMaterial[];
   created_at: string;
   updated_at: string;
+}
+
+export interface PublicOrderTracking {
+  tracking_code: string;
+  order_number: number;
+  customer_name: string;
+  title: string;
+  status: string;
+  due_date: string | null;
+  created_at: string;
+  updated_at: string;
+  store_name: string;
+  store_whatsapp: string;
 }
 
 export interface RecipePreviewItem {

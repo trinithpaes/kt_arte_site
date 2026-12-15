@@ -5,6 +5,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Banknote,
+  Download,
   FileDown,
   Plus,
   Search,
@@ -12,14 +13,18 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import CurrencyInput from "@/components/CurrencyInput";
 import { apiFetch, openAuthenticatedPdf } from "@/lib/api";
+import { downloadCSV, formatCsvNumber } from "@/lib/csv";
 import {
   CHANNEL_LABELS,
   PAYMENT_LABELS,
   SALE_STATUS_LABELS,
   formatBRL,
+  formatBRLInput,
   formatDateTime,
   formatQty,
+  parseBRLInput,
 } from "@/lib/format";
 import type { CashRegister, Customer, Product, Sale } from "@/types";
 
@@ -95,10 +100,10 @@ export default function SalesPage() {
 
   const draftTotal = useMemo(() => {
     const sum = items.reduce(
-      (acc, i) => acc + Number(i.quantity || 0) * Number(i.unit_price || 0),
+      (acc, i) => acc + Number(i.quantity || 0) * parseBRLInput(i.unit_price),
       0
     );
-    return Math.max(0, sum - Number(discount || 0));
+    return Math.max(0, sum - parseBRLInput(discount));
   }, [items, discount]);
 
   function openNew() {
@@ -108,11 +113,11 @@ export default function SalesPage() {
     setPaymentMethod("pix");
     setSaleStatus("paid");
     setInitialPayment("");
-    setDiscount("0");
+    setDiscount("");
     setNotes("");
     setCreateProduction(false);
     setDueDate("");
-    setItems([{ product_id: "", description: "", quantity: "1", unit_price: "0" }]);
+    setItems([{ product_id: "", description: "", quantity: "1", unit_price: "" }]);
     setModalOpen(true);
   }
 
@@ -131,7 +136,7 @@ export default function SalesPage() {
               ...item,
               product_id: prodId,
               description: prod ? prod.name : item.description,
-              unit_price: prod ? String(Number(prod.price)) : item.unit_price,
+              unit_price: prod ? formatBRLInput(prod.price) : item.unit_price,
             }
           : item
       )
@@ -151,8 +156,10 @@ export default function SalesPage() {
           payment_method: paymentMethod,
           status: saleStatus,
           initial_payment:
-            saleStatus === "partial" && initialPayment ? Number(initialPayment) : null,
-          discount: Number(discount || 0),
+            saleStatus === "partial" && initialPayment.trim()
+              ? parseBRLInput(initialPayment)
+              : null,
+          discount: parseBRLInput(discount),
           notes: notes.trim() || null,
           create_production_order: createProduction,
           production_due_date: dueDate || null,
@@ -160,7 +167,7 @@ export default function SalesPage() {
             product_id: i.product_id || null,
             description: i.description,
             quantity: Number(i.quantity),
-            unit_price: Number(i.unit_price),
+            unit_price: parseBRLInput(i.unit_price),
           })),
         }),
       });
@@ -183,7 +190,7 @@ export default function SalesPage() {
       await apiFetch(`/api/v1/sales/${payModal.id}/payments`, {
         method: "POST",
         body: JSON.stringify({
-          amount: Number(payAmount),
+          amount: parseBRLInput(payAmount),
           payment_method: payMethod,
           notes: payNotes.trim() || null,
         }),
@@ -241,6 +248,40 @@ export default function SalesPage() {
     }
   }
 
+  function handleExportCsv() {
+    if (sales.length === 0) return;
+    const today = new Date().toISOString().slice(0, 10);
+    downloadCSV(
+      `vendas-kt-artes-${today}.csv`,
+      [
+        "Numero",
+        "Data",
+        "Cliente",
+        "Canal",
+        "Forma de Pagamento",
+        "Status",
+        "Desconto (R$)",
+        "Total (R$)",
+        "Valor Pago (R$)",
+        "Saldo Restante (R$)",
+        "Itens",
+      ],
+      sales.map((s) => [
+        `#${String(s.sale_number).padStart(4, "0")}`,
+        formatDateTime(s.created_at),
+        s.customer_name,
+        CHANNEL_LABELS[s.channel] || s.channel,
+        PAYMENT_LABELS[s.payment_method] || s.payment_method,
+        SALE_STATUS_LABELS[s.status]?.label || s.status,
+        formatCsvNumber(s.discount),
+        formatCsvNumber(s.total_amount),
+        formatCsvNumber(s.amount_paid),
+        formatCsvNumber(s.balance_due),
+        s.items.map((i) => `${formatQty(i.quantity)}x ${i.description}`).join(" | "),
+      ])
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -250,13 +291,24 @@ export default function SalesPage() {
             Registro de vendas presenciais, WhatsApp e convertidas de orçamentos (integradas ao caixa)
           </p>
         </div>
-        <button
-          onClick={openNew}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl kt-gradient kt-gradient-hover shadow-sm text-white text-sm font-bold cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Nova Venda
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={sales.length === 0}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 text-slate-700 text-sm font-bold cursor-pointer"
+          >
+            <Download className="w-4 h-4 text-[#0077E6]" />
+            Exportar CSV
+          </button>
+          <button
+            onClick={openNew}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl kt-gradient kt-gradient-hover shadow-sm text-white text-sm font-bold cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Nova Venda
+          </button>
+        </div>
       </div>
 
       {feedback && (
@@ -410,7 +462,7 @@ export default function SalesPage() {
                         <button
                           onClick={() => {
                             setPayModal(s);
-                            setPayAmount(String(Number(s.balance_due)));
+                            setPayAmount(formatBRLInput(s.balance_due));
                             setPayMethod(s.payment_method || "pix");
                             setPayNotes(
                               s.status === "partial"
@@ -541,28 +593,25 @@ export default function SalesPage() {
                     {draftTotal > 0 && (
                       <button
                         type="button"
-                        onClick={() => setInitialPayment((draftTotal / 2).toFixed(2))}
+                        onClick={() => setInitialPayment(formatBRLInput(draftTotal / 2))}
                         className="text-[11px] font-bold text-[#0077E6] hover:underline cursor-pointer"
                       >
                         Usar 50% ({formatBRL(draftTotal / 2)})
                       </button>
                     )}
                   </div>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
+                  <CurrencyInput
                     required
                     value={initialPayment}
-                    onChange={(e) => setInitialPayment(e.target.value)}
-                    placeholder="Ex: 50.00"
-                    className="w-full px-3 py-2 rounded-xl border border-sky-300 bg-white text-sm"
+                    onChange={setInitialPayment}
+                    placeholder="50,00"
+                    className="border-sky-300 bg-white"
                   />
                   {draftTotal > 0 && (
                     <p className="text-[11px] text-sky-800">
                       Restante na entrega:{" "}
                       <strong>
-                        {formatBRL(Math.max(0, draftTotal - Number(initialPayment || 0)))}
+                        {formatBRL(Math.max(0, draftTotal - parseBRLInput(initialPayment)))}
                       </strong>
                     </p>
                   )}
@@ -590,7 +639,7 @@ export default function SalesPage() {
                     onClick={() =>
                       setItems((prev) => [
                         ...prev,
-                        { product_id: "", description: "", quantity: "1", unit_price: "0" },
+                        { product_id: "", description: "", quantity: "1", unit_price: "" },
                       ])
                     }
                     className="text-xs font-bold text-[#0077E6] hover:underline cursor-pointer"
@@ -654,20 +703,17 @@ export default function SalesPage() {
                     </div>
                     <div className="col-span-6 sm:col-span-2">
                       <label className="text-[11px] text-slate-500">Unit. (R$)</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
+                      <CurrencyInput
                         required
                         value={item.unit_price}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           setItems((prev) =>
                             prev.map((it, i) =>
-                              i === idx ? { ...it, unit_price: e.target.value } : it
+                              i === idx ? { ...it, unit_price: val } : it
                             )
                           )
                         }
-                        className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                        className="py-1.5 text-xs bg-white rounded-lg"
                       />
                     </div>
                     <div className="col-span-2 sm:col-span-1 text-right">
@@ -692,14 +738,7 @@ export default function SalesPage() {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Desconto (R$)
                   </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={discount}
-                    onChange={(e) => setDiscount(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
-                  />
+                  <CurrencyInput value={discount} onChange={setDiscount} />
                 </div>
                 <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 pt-4 cursor-pointer">
                   <input
@@ -814,15 +853,10 @@ export default function SalesPage() {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Valor recebido (R$) *
                   </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    max={Number(payModal.balance_due)}
+                  <CurrencyInput
                     required
                     value={payAmount}
-                    onChange={(e) => setPayAmount(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                    onChange={setPayAmount}
                   />
                 </div>
                 <div>

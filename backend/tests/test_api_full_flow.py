@@ -267,10 +267,19 @@ def test_full_business_flow_store_quote_pdf_sale_production_cash_reports(client,
     assert fetched_prod["is_active"] is False
     assert fetched_prod["has_sales"] is True
 
-    # Produção: consumir 2 canecas de matéria-prima
+    # Produção: consumir 2 canecas de matéria-prima e testar rastreio público
     orders = client.get("/api/v1/production", headers=auth_headers).json()
     assert len(orders) == 1
     order = orders[0]
+    assert order["tracking_code"].startswith("KT-")
+
+    track_resp = client.get(f"/api/v1/store/track/{order['tracking_code'].lower()}")
+    assert track_resp.status_code == 200, track_resp.text
+    track_data = track_resp.json()
+    assert track_data["tracking_code"] == order["tracking_code"]
+    assert track_data["status"] == "pending"
+    assert "notes" not in track_data
+    assert client.get("/api/v1/store/track/KT-NAOEXISTE").status_code == 404
     consumed = client.post(
         f"/api/v1/production/{order['id']}/consume",
         headers=auth_headers,

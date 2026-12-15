@@ -1,3 +1,4 @@
+import secrets
 import uuid
 from datetime import date, datetime
 
@@ -18,6 +19,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.database.base import Base
 
 
+def generate_tracking_code() -> str:
+    return f"KT-{secrets.token_hex(3).upper()}"
+
+
 class ProductionOrder(Base):
     __tablename__ = "production_orders"
 
@@ -31,6 +36,9 @@ class ProductionOrder(Base):
     )
     order_number: Mapped[int] = mapped_column(
         Integer, Identity(start=1, cycle=False), nullable=False, unique=True
+    )
+    tracking_code: Mapped[str] = mapped_column(
+        String(20), nullable=False, unique=True, default=generate_tracking_code
     )
     sale_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("sales.id", ondelete="SET NULL"), nullable=True

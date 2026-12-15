@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BarChart3, Filter } from "lucide-react";
+import { BarChart3, Download, Filter } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { downloadCSV, formatCsvNumber } from "@/lib/csv";
 import {
   CHANNEL_LABELS,
   PAYMENT_LABELS,
@@ -37,6 +38,59 @@ export default function ReportsPage() {
   useEffect(() => {
     load();
   }, []);
+
+  function handleExportCsv() {
+    if (!data) return;
+    const suffix =
+      startDate || endDate
+        ? `${startDate || "inicio"}-a-${endDate || "hoje"}`
+        : new Date().toISOString().slice(0, 10);
+    const rows: (string | number | null)[][] = [
+      ["RESUMO GERAL", "", "", ""],
+      ["Faturamento Recebido (R$)", formatCsvNumber(data.total_revenue), "", ""],
+      ["Quantidade de Vendas", data.sales_count, "", ""],
+      ["Ticket Médio (R$)", formatCsvNumber(data.average_ticket), "", ""],
+      ["Custo Efetivo de Produção (R$)", formatCsvNumber(data.effective_cost), "", ""],
+      ["Lucro Estimado (R$)", formatCsvNumber(data.estimated_profit), "", ""],
+      [
+        "Margem Estimada (%)",
+        data.profit_margin_percent !== null
+          ? formatCsvNumber(data.profit_margin_percent)
+          : "",
+        "",
+        "",
+      ],
+      ["", "", "", ""],
+      ["PRODUTOS MAIS VENDIDOS", "Quantidade", "Receita (R$)", "Lucro Est. (R$)"],
+      ...data.top_products.map((p) => [
+        p.description,
+        formatQty(p.quantity),
+        formatCsvNumber(p.total_revenue),
+        formatCsvNumber(p.estimated_profit),
+      ]),
+      ["", "", "", ""],
+      ["CLIENTES QUE MAIS COMPRAM", "Pedidos", "Total Gasto (R$)", ""],
+      ...data.top_customers.map((c) => [
+        c.customer_name,
+        c.orders_count,
+        formatCsvNumber(c.total_spent),
+        "",
+      ]),
+      ["", "", "", ""],
+      ["FATURAMENTO DIÁRIO", "Vendas", "Total (R$)", ""],
+      ...data.daily_revenue.map((d) => [
+        formatDate(d.date),
+        d.count,
+        formatCsvNumber(d.total),
+        "",
+      ]),
+    ];
+    downloadCSV(
+      `relatorio-kt-artes-${suffix}.csv`,
+      ["Indicador / Item", "Detalhe 1", "Detalhe 2", "Detalhe 3"],
+      rows
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -78,6 +132,14 @@ export default function ReportsPage() {
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0A143B] text-white text-xs font-bold cursor-pointer"
           >
             <Filter className="w-3.5 h-3.5" /> Filtrar
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={!data}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 text-slate-700 text-xs font-bold cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-[#0077E6]" /> CSV
           </button>
         </form>
       </div>

@@ -11,12 +11,15 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import CurrencyInput from "@/components/CurrencyInput";
 import { apiFetch } from "@/lib/api";
 import {
   STOCK_MOVEMENT_LABELS,
   formatBRL,
+  formatBRLInput,
   formatDateTime,
   formatQty,
+  parseBRLInput,
 } from "@/lib/format";
 import type { RawMaterial, StockMovement, Supplier } from "@/types";
 
@@ -90,7 +93,7 @@ export default function MaterialsPage() {
     setName(mat.name);
     setUnit(mat.unit);
     setMinimumStock(String(Number(mat.minimum_stock)));
-    setAverageCost(mat.average_cost !== null ? String(Number(mat.average_cost)) : "");
+    setAverageCost(mat.average_cost !== null ? formatBRLInput(mat.average_cost) : "");
     setInitialStock("0");
     setModalOpen(true);
   }
@@ -99,6 +102,7 @@ export default function MaterialsPage() {
     e.preventDefault();
     setFeedback(null);
     try {
+      const parsedAvgCost = averageCost.trim() === "" ? null : parseBRLInput(averageCost);
       if (editing) {
         await apiFetch(`/api/v1/materials/${editing.id}`, {
           method: "PATCH",
@@ -106,7 +110,7 @@ export default function MaterialsPage() {
             name,
             unit,
             minimum_stock: Number(minimumStock || 0),
-            average_cost: averageCost === "" ? null : Number(averageCost),
+            average_cost: parsedAvgCost,
           }),
         });
         setFeedback({ type: "ok", text: "Matéria-prima atualizada com sucesso." });
@@ -117,7 +121,7 @@ export default function MaterialsPage() {
             name,
             unit,
             minimum_stock: Number(minimumStock || 0),
-            average_cost: averageCost === "" ? null : Number(averageCost),
+            average_cost: parsedAvgCost,
             initial_stock: Number(initialStock || 0),
           }),
         });
@@ -167,7 +171,7 @@ export default function MaterialsPage() {
     setMovModal(mat);
     setMovType("entry");
     setMovQty("");
-    setMovCost(mat.average_cost !== null ? String(Number(mat.average_cost)) : "");
+    setMovCost(mat.average_cost !== null ? formatBRLInput(mat.average_cost) : "");
     setMovSupplierId("");
     setMovNotes("");
   }
@@ -182,7 +186,8 @@ export default function MaterialsPage() {
         body: JSON.stringify({
           movement_type: movType,
           quantity: Number(movQty),
-          unit_cost: movType === "entry" && movCost !== "" ? Number(movCost) : null,
+          unit_cost:
+            movType === "entry" && movCost.trim() !== "" ? parseBRLInput(movCost) : null,
           supplier_id: movSupplierId || null,
           notes: movNotes.trim() || null,
         }),
@@ -516,14 +521,10 @@ export default function MaterialsPage() {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Custo médio (R$)
                   </label>
-                  <input
-                    type="number"
-                    step="0.0001"
-                    min="0"
+                  <CurrencyInput
                     value={averageCost}
-                    onChange={(e) => setAverageCost(e.target.value)}
-                    placeholder="Opcional"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#0095FF]"
+                    onChange={setAverageCost}
+                    placeholder="0,00 (opcional)"
                   />
                 </div>
                 {!editing && (
@@ -623,14 +624,10 @@ export default function MaterialsPage() {
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Custo unitário (R$)
                     </label>
-                    <input
-                      type="number"
-                      step="0.0001"
-                      min="0"
+                    <CurrencyInput
                       value={movCost}
-                      onChange={(e) => setMovCost(e.target.value)}
-                      placeholder="Atualiza custo médio"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-[#0095FF]"
+                      onChange={setMovCost}
+                      placeholder="0,00"
                     />
                   </div>
                 )}

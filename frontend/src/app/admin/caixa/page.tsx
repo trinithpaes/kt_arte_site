@@ -9,8 +9,15 @@ import {
   Unlock,
   X,
 } from "lucide-react";
+import CurrencyInput from "@/components/CurrencyInput";
 import { apiFetch } from "@/lib/api";
-import { PAYMENT_LABELS, formatBRL, formatDateTime } from "@/lib/format";
+import {
+  PAYMENT_LABELS,
+  formatBRL,
+  formatBRLInput,
+  formatDateTime,
+  parseBRLInput,
+} from "@/lib/format";
 import type { CashRegister } from "@/types";
 
 export default function CashRegisterPage() {
@@ -20,7 +27,7 @@ export default function CashRegisterPage() {
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   // Abrir caixa
-  const [openingBalance, setOpeningBalance] = useState("0");
+  const [openingBalance, setOpeningBalance] = useState("");
   const [openNotes, setOpenNotes] = useState("");
 
   // Nova movimentação
@@ -65,11 +72,11 @@ export default function CashRegisterPage() {
       await apiFetch("/api/v1/cash-register/open", {
         method: "POST",
         body: JSON.stringify({
-          opening_balance: Number(openingBalance || 0),
+          opening_balance: parseBRLInput(openingBalance),
           notes: openNotes.trim() || null,
         }),
       });
-      setOpeningBalance("0");
+      setOpeningBalance("");
       setOpenNotes("");
       setFeedback({ type: "ok", text: "Caixa aberto com sucesso!" });
       await loadAll();
@@ -83,13 +90,18 @@ export default function CashRegisterPage() {
 
   async function handleAddMovement(e: FormEvent) {
     e.preventDefault();
+    const parsedAmount = parseBRLInput(movAmount);
+    if (parsedAmount <= 0) {
+      setFeedback({ type: "err", text: "Informe um valor maior que R$ 0,00." });
+      return;
+    }
     try {
       await apiFetch("/api/v1/cash-register/movements", {
         method: "POST",
         body: JSON.stringify({
           movement_type: movType,
           category: movCategory,
-          amount: Number(movAmount),
+          amount: parsedAmount,
           payment_method: movPayment,
           description: movDesc,
         }),
@@ -113,7 +125,7 @@ export default function CashRegisterPage() {
       await apiFetch("/api/v1/cash-register/close", {
         method: "POST",
         body: JSON.stringify({
-          counted_closing_balance: Number(countedBalance),
+          counted_closing_balance: parseBRLInput(countedBalance),
           closing_notes: closingNotes.trim() || null,
         }),
       });
@@ -131,8 +143,8 @@ export default function CashRegisterPage() {
   }
 
   const diffPreview =
-    current && countedBalance !== ""
-      ? Number(countedBalance) - Number(current.current_balance)
+    current && countedBalance.trim() !== ""
+      ? parseBRLInput(countedBalance) - Number(current.current_balance)
       : null;
 
   return (
@@ -175,14 +187,10 @@ export default function CashRegisterPage() {
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Saldo inicial / Fundo de troco (R$)
               </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                required
+              <CurrencyInput
                 value={openingBalance}
-                onChange={(e) => setOpeningBalance(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                onChange={setOpeningBalance}
+                allowZeroFormat
               />
             </div>
             <div>
@@ -260,7 +268,7 @@ export default function CashRegisterPage() {
             </button>
             <button
               onClick={() => {
-                setCountedBalance(String(Number(current.current_balance)));
+                setCountedBalance(formatBRLInput(current.current_balance));
                 setClosingNotes("");
                 setCloseOpen(true);
               }}
@@ -412,14 +420,10 @@ export default function CashRegisterPage() {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Valor (R$) *
                   </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
+                  <CurrencyInput
                     required
                     value={movAmount}
-                    onChange={(e) => setMovAmount(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                    onChange={setMovAmount}
                   />
                 </div>
                 <div>
@@ -512,14 +516,11 @@ export default function CashRegisterPage() {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Valor contado na conferência (R$) *
                 </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
+                <CurrencyInput
                   required
                   value={countedBalance}
-                  onChange={(e) => setCountedBalance(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                  onChange={setCountedBalance}
+                  allowZeroFormat
                 />
                 {diffPreview !== null && (
                   <p
