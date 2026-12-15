@@ -47,10 +47,22 @@ def _clear_failed_attempts(key: str) -> None:
     _failed_attempts.pop(key, None)
 
 
+def _get_client_ip(request: Request) -> str:
+    forwarded_for = request.headers.get("x-forwarded-for", "").strip()
+    if forwarded_for:
+        first_ip = forwarded_for.split(",")[0].strip()
+        if first_ip:
+            return first_ip
+    real_ip = request.headers.get("x-real-ip", "").strip()
+    if real_ip:
+        return real_ip
+    return request.client.host if request.client else "unknown"
+
+
 @router.post("/login", response_model=TokenResponse)
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
     email = payload.email.strip().lower()
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _get_client_ip(request)
     rate_key = f"{client_ip}:{email}"
     _check_rate_limit(rate_key)
 

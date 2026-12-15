@@ -15,6 +15,7 @@ from app.services.bootstrap_service import ensure_initial_data
 
 logger = logging.getLogger("kt_artes")
 IS_VERCEL = bool(os.getenv("VERCEL"))
+IS_PRODUCTION = settings.APP_ENV.lower() == "production"
 
 
 @asynccontextmanager
@@ -26,11 +27,13 @@ async def lifespan(_: FastAPI):
         except OSError as exc:
             logger.warning("Não foi possível criar diretório local de uploads: %s", exc)
 
-    try:
-        with SessionLocal() as db:
-            ensure_initial_data(db)
-    except Exception as exc:
-        logger.warning("Bootstrap inicial ignorado neste startup: %s", exc)
+    # Em produção na Vercel, vercel_build.py já executa migrações e ensure_initial_data no build
+    if not (IS_VERCEL and IS_PRODUCTION):
+        try:
+            with SessionLocal() as db:
+                ensure_initial_data(db)
+        except Exception as exc:
+            logger.warning("Bootstrap inicial ignorado neste startup: %s", exc)
 
     yield
 
@@ -40,6 +43,9 @@ app = FastAPI(
     description="Sistema completo de gestão e loja virtual KT.artes",
     version=settings.APP_VERSION,
     lifespan=lifespan,
+    docs_url=None if IS_PRODUCTION else "/docs",
+    redoc_url=None if IS_PRODUCTION else "/redoc",
+    openapi_url=None if IS_PRODUCTION else "/openapi.json",
 )
 
 app.add_middleware(
@@ -67,9 +73,11 @@ app.include_router(api_router)
 
 @app.get("/", tags=["Home"])
 def home():
-    return {
+    payload = {
         "mensagem": "Bem-vindo à API da KT.artes!",
         "status": "online",
         "versao": settings.APP_VERSION,
-        "docs": "/docs",
     }
+    if not IS_PRODUCTION:
+        payload["docs"] = "/docs"
+    return payload

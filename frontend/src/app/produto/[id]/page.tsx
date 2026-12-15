@@ -90,11 +90,52 @@ export default async function ProductDetailPage({ params }: PageProps) {
     })
     .slice(0, 4);
 
+  const images =
+    product.gallery_images && product.gallery_images.length > 0
+      ? product.gallery_images
+      : product.image_url
+      ? [product.image_url]
+      : [`${SITE_URL}/logo-kt-artes.png`];
+
+  const productJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: product.name,
+    description:
+      (product.description || "").trim() ||
+      `${product.name} personalizado sob encomenda na KT.artes.`,
+    image: images,
+    category: product.category,
+    brand: {
+      "@type": "Brand",
+      name: store?.store_name || "KT.artes",
+    },
+    offers: {
+      "@type": "Offer",
+      url: `${SITE_URL}/produto/${product.id}`,
+      priceCurrency: "BRL",
+      price: Number(product.price).toFixed(2),
+      availability: "https://schema.org/InStock",
+      seller: {
+        "@type": "Organization",
+        name: store?.store_name || "KT.artes",
+      },
+    },
+  };
+
   return (
-    <ProductDetailClient
-      product={product}
-      store={store}
-      relatedProducts={related}
-    />
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(productJsonLd).replace(/</g, "\\u003c"),
+        }}
+      />
+      <ProductDetailClient
+        product={product}
+        store={store}
+        relatedProducts={related}
+      />
+    </>
   );
 }

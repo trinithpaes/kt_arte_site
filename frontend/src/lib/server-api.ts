@@ -31,7 +31,7 @@ export async function fetchPublicProductServer(id: string): Promise<Product | nu
 export async function fetchPublicProductsServer(): Promise<Product[]> {
   try {
     const res = await fetch(`${getServerApiBase()}/api/v1/store/products`, {
-      next: { revalidate: 60 },
+      cache: "no-store",
     });
     if (!res.ok) return [];
     return (await res.json()) as Product[];
@@ -40,10 +40,22 @@ export async function fetchPublicProductsServer(): Promise<Product[]> {
   }
 }
 
+export async function fetchPublicCategoriesServer(): Promise<string[]> {
+  try {
+    const res = await fetch(`${getServerApiBase()}/api/v1/store/categories`, {
+      cache: "no-store",
+    });
+    if (!res.ok) return [];
+    return (await res.json()) as string[];
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchStoreInfoServer(): Promise<StoreSettings | null> {
   try {
     const res = await fetch(`${getServerApiBase()}/api/v1/store/info`, {
-      next: { revalidate: 60 },
+      cache: "no-store",
     });
     if (!res.ok) return null;
     return (await res.json()) as StoreSettings;
