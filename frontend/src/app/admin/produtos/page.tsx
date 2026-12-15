@@ -1286,11 +1286,11 @@ export default function ProductsPage() {
                     <button
                       type="button"
                       onClick={() =>
-                        addVariationPreset("Tamanho", ["P", "M", "G", "GG", "XG"])
+                        addVariationPreset("Tamanho", ["P", "M", "G", "GG", "XGG"])
                       }
                       className="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:border-violet-400 text-[11px] font-bold text-slate-700 cursor-pointer"
                     >
-                      + P até XG
+                      + P até XGG
                     </button>
                     <button
                       type="button"

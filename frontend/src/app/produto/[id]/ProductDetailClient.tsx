@@ -23,6 +23,9 @@ import {
   formatVariationsSummary,
   getCartItemKey,
   getMissingVariationNames,
+  hasMultipleSizeGroups,
+  isSizeVariationGroup,
+  selectVariationOption,
 } from "@/lib/cart";
 import ProductGallery from "@/components/ProductGallery";
 import { formatBRL } from "@/lib/format";
@@ -308,45 +311,56 @@ export default function ProductDetailClient({
               <div className="pt-4 border-t border-slate-100 space-y-3">
                 {product.variations && product.variations.length > 0 && (
                   <div className="space-y-3">
-                    {product.variations.map((group) => (
-                      <div key={group.name} className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-slate-700">
-                            {group.name} *
-                          </span>
-                          {selectedVariations[group.name] && (
-                            <span className="text-[11px] font-bold text-[#0077E6]">
-                              Selecionado: {selectedVariations[group.name]}
+                    {hasMultipleSizeGroups(product.variations) && (
+                      <p className="text-[11px] font-semibold text-[#0077E6] bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1.5">
+                        Escolha 1 opção de tamanho abaixo (Adulto <strong>ou</strong> Infantil).
+                        Para pedir os dois, adicione um de cada vez ao carrinho.
+                      </p>
+                    )}
+                    {product.variations.map((group) => {
+                      const isMutuallyExclusiveSize =
+                        hasMultipleSizeGroups(product.variations) &&
+                        isSizeVariationGroup(group.name);
+                      return (
+                        <div key={group.name} className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-slate-700">
+                              {group.name}
+                              {!isMutuallyExclusiveSize ? " *" : ""}
                             </span>
-                          )}
+                            {selectedVariations[group.name] && (
+                              <span className="text-[11px] font-bold text-[#0077E6]">
+                                Selecionado: {selectedVariations[group.name]}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {group.options.map((opt) => {
+                              const isSelected = selectedVariations[group.name] === opt;
+                              return (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedVariations((prev) =>
+                                      selectVariationOption(product, prev, group.name, opt)
+                                    );
+                                    setVariationError(null);
+                                  }}
+                                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                                    isSelected
+                                      ? "bg-[#0A143B] text-white border-[#0A143B] shadow-xs"
+                                      : "bg-white text-slate-700 border-slate-300 hover:border-[#0095FF] hover:text-[#0077E6]"
+                                  }`}
+                                >
+                                  {opt}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
-                        <div className="flex flex-wrap gap-2">
-                          {group.options.map((opt) => {
-                            const isSelected = selectedVariations[group.name] === opt;
-                            return (
-                              <button
-                                key={opt}
-                                type="button"
-                                onClick={() => {
-                                  setSelectedVariations((prev) => ({
-                                    ...prev,
-                                    [group.name]: opt,
-                                  }));
-                                  setVariationError(null);
-                                }}
-                                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                                  isSelected
-                                    ? "bg-[#0A143B] text-white border-[#0A143B] shadow-xs"
-                                    : "bg-white text-slate-700 border-slate-300 hover:border-[#0095FF] hover:text-[#0077E6]"
-                                }`}
-                              >
-                                {opt}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
