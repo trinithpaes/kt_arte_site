@@ -14,8 +14,9 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -47,6 +48,12 @@ class Product(Base):
         Numeric(12, 2), nullable=False, default=Decimal("0"), server_default="0"
     )
     image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    gallery_images: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
     is_customizable: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )

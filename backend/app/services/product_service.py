@@ -101,6 +101,24 @@ class ProductService:
             "recipe_items": recipe_responses,
         }
 
+    @staticmethod
+    def _resolve_images(
+        *,
+        image_url: str | None,
+        gallery_images: list[str] | None,
+    ) -> tuple[str | None, list[str]]:
+        clean_cover = (image_url or "").strip() or None
+        if gallery_images is not None:
+            clean_gallery = [u.strip() for u in gallery_images if u and u.strip()]
+            if clean_gallery:
+                return clean_gallery[0], clean_gallery
+            if clean_cover:
+                return clean_cover, [clean_cover]
+            return None, []
+        if clean_cover:
+            return clean_cover, [clean_cover]
+        return None, []
+
     def _serialize(
         self,
         product: Product,
@@ -109,13 +127,17 @@ class ProductService:
         materials_map: dict[uuid.UUID, RawMaterial],
     ) -> ProductResponse:
         summary = self.calculate_product_cost_summary(product, materials_map)
+        gallery = list(product.gallery_images or [])
+        if not gallery and product.image_url:
+            gallery = [product.image_url]
         return ProductResponse(
             id=product.id,
             name=product.name,
             category=product.category,
             description=product.description,
             price=product.price,
-            image_url=product.image_url,
+            image_url=product.image_url or (gallery[0] if gallery else None),
+            gallery_images=gallery,
             is_customizable=product.is_customizable,
             production_days=product.production_days,
             is_published=product.is_published,
@@ -211,6 +233,12 @@ class ProductService:
     def create_product(self, payload: ProductCreate) -> ProductResponse:
         validated_recipe = self._validate_recipe_inputs(payload.recipe_items)
         data = payload.model_dump(exclude={"recipe_items"})
+        cover_url, gallery = self._resolve_images(
+            image_url=data.get("image_url"),
+            gallery_images=data.get("gallery_images"),
+        )
+        data["image_url"] = cover_url
+        data["gallery_images"] = gallery
         product = Product(**data)
         for item in validated_recipe:
             product.recipe_items.append(
@@ -230,6 +258,24 @@ class ProductService:
         updates = payload.model_dump(exclude_unset=True)
         recipe_input = payload.recipe_items if "recipe_items" in updates else None
         updates.pop("recipe_items", None)
+
+        has_gallery_update = "gallery_images" in updates
+        has_cover_update = "image_url" in updates
+        if has_gallery_update or has_cover_update:
+            next_gallery = updates.pop("gallery_images", None) if has_gallery_update else None
+            next_cover = updates.pop("image_url", None) if has_cover_update else None
+            if has_gallery_update:
+                cover_url, gallery = self._resolve_images(
+                    image_url=next_cover if has_cover_update else None,
+                    gallery_images=next_gallery,
+                )
+            else:
+                cover_url, gallery = self._resolve_images(
+                    image_url=next_cover,
+                    gallery_images=None,
+                )
+            product.image_url = cover_url
+            product.gallery_images = gallery
 
         for field, value in updates.items():
             setattr(product, field, value)

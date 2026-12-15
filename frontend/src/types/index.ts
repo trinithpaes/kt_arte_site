@@ -72,6 +72,7 @@ export interface Product {
   missing_cost_materials?: string[];
   recipe_items?: ProductMaterial[];
   image_url: string | null;
+  gallery_images?: string[];
   is_customizable: boolean;
   production_days: number;
   is_published: boolean;

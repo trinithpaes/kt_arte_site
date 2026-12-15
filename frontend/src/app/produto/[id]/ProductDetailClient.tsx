@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { resolveImageUrl } from "@/lib/api";
+import ProductGallery from "@/components/ProductGallery";
 import { formatBRL } from "@/lib/format";
 import type { Product, StoreSettings } from "@/types";
 
@@ -45,7 +46,12 @@ export default function ProductDetailClient({
   const [copied, setCopied] = useState(false);
   const [addedToCart, setAddedToCart] = useState(false);
 
-  const imgUrl = resolveImageUrl(product.image_url);
+  const galleryImages =
+    product.gallery_images && product.gallery_images.length > 0
+      ? product.gallery_images
+      : product.image_url
+      ? [product.image_url]
+      : [];
   const total = Number(product.price) * qty;
   const cleanWhatsApp = (store?.whatsapp_number || "").replace(/\D/g, "");
   const storeName = store?.store_name || "KT.artes";
@@ -196,21 +202,9 @@ export default function ProductDetailClient({
         </nav>
 
         <section className="bg-white rounded-3xl border border-slate-200/80 shadow-[0_12px_36px_rgba(10,20,59,0.06)] overflow-hidden grid lg:grid-cols-12">
-          {/* Imagem sem cortes */}
+          {/* Galeria de imagens sem cortes */}
           <div className="lg:col-span-6 bg-gradient-to-br from-[#F8FAFC] via-[#EC2D94]/5 to-[#0095FF]/8 p-5 sm:p-8 flex items-center justify-center border-b lg:border-b-0 lg:border-r border-slate-100">
-            {imgUrl ? (
-              <img
-                src={imgUrl}
-                alt={product.name}
-                className="w-full max-h-[520px] object-contain rounded-2xl"
-              />
-            ) : (
-              <img
-                src="/logo-kt-artes.png"
-                alt={storeName}
-                className="h-24 w-auto opacity-85"
-              />
-            )}
+            <ProductGallery images={galleryImages} alt={product.name} />
           </div>
 
           {/* Detalhes e ação */}

@@ -4,13 +4,17 @@ import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Calculator,
+  ChevronLeft,
+  ChevronRight,
   Edit3,
   Eye,
   EyeOff,
+  Images,
   Layers,
   Package,
   Plus,
   Search,
+  Star,
   Trash2,
   Upload,
   X,
@@ -27,6 +31,7 @@ import type { Product, RawMaterial } from "@/types";
 const SAVED_CATEGORIES_KEY = "kt_artes_product_categories";
 const LAST_CATEGORY_KEY = "kt_artes_last_product_category";
 const NEW_CATEGORY_SENTINEL = "__new_category__";
+const MAX_GALLERY_IMAGES = 8;
 
 interface RecipeDraftItem {
   raw_material_id: string;
@@ -51,13 +56,14 @@ export default function ProductsPage() {
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
   const [extraCost, setExtraCost] = useState("");
-  const [imageUrl, setImageUrl] = useState("");
+  const [galleryImages, setGalleryImages] = useState<string[]>([]);
+  const [newImageUrl, setNewImageUrl] = useState("");
   const [productionDays, setProductionDays] = useState("3");
   const [isCustomizable, setIsCustomizable] = useState(true);
   const [isPublished, setIsPublished] = useState(true);
   const [recipeItems, setRecipeItems] = useState<RecipeDraftItem[]>([]);
   const [desiredMargin, setDesiredMargin] = useState("50");
-  const [uploading, setUploading] = useState(false);
+  const [uploadingLabel, setUploadingLabel] = useState<string | null>(null);
 
   function mergeAndPersistCategories(names: string[]) {
     setStoredCategories((prev) => {
@@ -194,7 +200,8 @@ export default function ProductsPage() {
     setDescription("");
     setPrice("");
     setExtraCost("");
-    setImageUrl("");
+    setGalleryImages([]);
+    setNewImageUrl("");
     setProductionDays("3");
     setIsCustomizable(true);
     setIsPublished(true);
@@ -205,6 +212,12 @@ export default function ProductsPage() {
 
   function openEdit(p: Product) {
     mergeAndPersistCategories([p.category]);
+    const existingGallery =
+      p.gallery_images && p.gallery_images.length > 0
+        ? p.gallery_images
+        : p.image_url
+        ? [p.image_url]
+        : [];
     setEditing(p);
     setName(p.name);
     setCategory(p.category);
@@ -213,7 +226,8 @@ export default function ProductsPage() {
     setPrice(formatBRLInput(p.price));
     const extraNum = Number(p.extra_cost ?? 0);
     setExtraCost(extraNum > 0 ? formatBRLInput(extraNum) : "");
-    setImageUrl(p.image_url || "");
+    setGalleryImages(existingGallery);
+    setNewImageUrl("");
     setProductionDays(String(p.production_days));
     setIsCustomizable(p.is_customizable);
     setIsPublished(p.is_published);
@@ -237,26 +251,101 @@ export default function ProductsPage() {
   }
 
   async function handleFileUpload(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    setFeedback(null);
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const res = await apiFetch<{ image_url: string }>("/api/v1/products/upload-image", {
-        method: "POST",
-        body: formData,
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (files.length === 0) return;
+
+    const remainingSlots = MAX_GALLERY_IMAGES - galleryImages.length;
+    if (remainingSlots <= 0) {
+      setFeedback({
+        type: "err",
+        text: `Limite máximo de ${MAX_GALLERY_IMAGES} fotos por produto atingido.`,
       });
-      setImageUrl(res.image_url);
+      return;
+    }
+
+    const toUpload = files.slice(0, remainingSlots);
+    setFeedback(null);
+    const uploadedUrls: string[] = [];
+
+    try {
+      for (let i = 0; i < toUpload.length; i++) {
+        setUploadingLabel(
+          toUpload.length > 1 ? `Enviando ${i + 1}/${toUpload.length}...` : "Enviando..."
+        );
+        const formData = new FormData();
+        formData.append("file", toUpload[i]);
+        const res = await apiFetch<{ image_url: string }>("/api/v1/products/upload-image", {
+          method: "POST",
+          body: formData,
+        });
+        uploadedUrls.push(res.image_url);
+      }
+      setGalleryImages((prev) => {
+        const next = [...prev];
+        uploadedUrls.forEach((u) => {
+          if (!next.includes(u) && next.length < MAX_GALLERY_IMAGES) {
+            next.push(u);
+          }
+        });
+        return next;
+      });
+      if (files.length > remainingSlots) {
+        setFeedback({
+          type: "ok",
+          text: `${uploadedUrls.length} foto(s) enviada(s). Limite de ${MAX_GALLERY_IMAGES} fotos por produto.`,
+        });
+      }
     } catch (err) {
+      if (uploadedUrls.length > 0) {
+        setGalleryImages((prev) => [...prev, ...uploadedUrls].slice(0, MAX_GALLERY_IMAGES));
+      }
       setFeedback({
         type: "err",
         text: err instanceof Error ? err.message : "Erro ao enviar imagem.",
       });
     } finally {
-      setUploading(false);
+      setUploadingLabel(null);
     }
+  }
+
+  function addImageByUrl() {
+    const clean = newImageUrl.trim();
+    if (!clean) return;
+    if (galleryImages.length >= MAX_GALLERY_IMAGES) {
+      setFeedback({
+        type: "err",
+        text: `Limite máximo de ${MAX_GALLERY_IMAGES} fotos por produto atingido.`,
+      });
+      return;
+    }
+    if (!galleryImages.includes(clean)) {
+      setGalleryImages((prev) => [...prev, clean]);
+    }
+    setNewImageUrl("");
+  }
+
+  function makeCoverImage(index: number) {
+    if (index <= 0) return;
+    setGalleryImages((prev) => {
+      const target = prev[index];
+      return [target, ...prev.filter((_, i) => i !== index)];
+    });
+  }
+
+  function moveGalleryImage(index: number, delta: -1 | 1) {
+    const nextIdx = index + delta;
+    if (nextIdx < 0 || nextIdx >= galleryImages.length) return;
+    setGalleryImages((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(index, 1);
+      copy.splice(nextIdx, 0, item);
+      return copy;
+    });
+  }
+
+  function removeGalleryImage(index: number) {
+    setGalleryImages((prev) => prev.filter((_, i) => i !== index));
   }
 
   async function handleSave(e: FormEvent) {
@@ -280,13 +369,20 @@ export default function ProductsPage() {
         quantity: Number(r.quantity),
       }));
 
+    const finalGallery = [...galleryImages];
+    const pendingUrl = newImageUrl.trim();
+    if (pendingUrl && !finalGallery.includes(pendingUrl) && finalGallery.length < MAX_GALLERY_IMAGES) {
+      finalGallery.push(pendingUrl);
+    }
+
     const body = {
       name: name.trim(),
       category: cleanCategory,
       description: description.trim() || null,
       price: parsedPrice,
       extra_cost: parseBRLInput(extraCost),
-      image_url: imageUrl.trim() || null,
+      image_url: finalGallery[0] || null,
+      gallery_images: finalGallery,
       production_days: Number(productionDays || 0),
       is_customizable: isCustomizable,
       is_published: isPublished,
@@ -475,6 +571,12 @@ export default function ProductsPage() {
                       ? Number(p.profit_margin_percent)
                       : null;
                   const recipeCount = p.recipe_items?.length || 0;
+                  const photoCount =
+                    p.gallery_images && p.gallery_images.length > 0
+                      ? p.gallery_images.length
+                      : p.image_url
+                      ? 1
+                      : 0;
                   return (
                     <tr key={p.id} className="hover:bg-slate-50">
                       <td className="px-4 py-3">
@@ -494,6 +596,12 @@ export default function ProductsPage() {
                             <p className="font-semibold text-slate-900">{p.name}</p>
                             <p className="text-xs text-slate-500 flex items-center gap-2 flex-wrap">
                               <span>Prazo: {p.production_days}d</span>
+                              {photoCount > 1 && (
+                                <span className="inline-flex items-center gap-1 text-[#EC2D94] font-medium">
+                                  <Images className="w-3 h-3" />
+                                  {photoCount} fotos
+                                </span>
+                              )}
                               {recipeCount > 0 && (
                                 <span className="inline-flex items-center gap-1 text-[#0077E6] font-medium">
                                   <Layers className="w-3 h-3" />
@@ -958,27 +1066,127 @@ export default function ProductsPage() {
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Imagem do produto (upload ou URL)
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    value={imageUrl}
-                    onChange={(e) => setImageUrl(e.target.value)}
-                    placeholder="https://... ou faça upload ao lado"
-                    className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-sm"
-                  />
-                  <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Galeria de fotos do produto ({galleryImages.length}/{MAX_GALLERY_IMAGES})
+                  </label>
+                  <span className="text-[11px] text-slate-500">
+                    A 1ª foto é a capa na loja e no WhatsApp
+                  </span>
+                </div>
+
+                {galleryImages.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {galleryImages.map((url, idx) => {
+                      const resolved = resolveImageUrl(url) || url;
+                      return (
+                        <div
+                          key={`${url}-${idx}`}
+                          className={`group relative rounded-xl border overflow-hidden bg-slate-50 ${
+                            idx === 0
+                              ? "border-[#0095FF] ring-2 ring-[#0095FF]/20"
+                              : "border-slate-200"
+                          }`}
+                        >
+                          <div className="aspect-square p-1.5 flex items-center justify-center bg-white">
+                            <img
+                              src={resolved}
+                              alt={`Foto ${idx + 1}`}
+                              className="w-full h-full object-contain rounded-lg"
+                            />
+                          </div>
+                          {idx === 0 && (
+                            <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-full bg-[#0A143B] text-[10px] font-bold text-white shadow-xs">
+                              Capa
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => removeGalleryImage(idx)}
+                            title="Remover foto"
+                            className="absolute top-1.5 right-1.5 p-1 rounded-full bg-white/90 hover:bg-rose-50 text-rose-600 shadow-xs cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                          <div className="flex items-center justify-between px-1.5 py-1 bg-slate-50 border-t border-slate-100">
+                            <div className="inline-flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => moveGalleryImage(idx, -1)}
+                                title="Mover para esquerda"
+                                className="p-1 rounded hover:bg-slate-200 disabled:opacity-30 text-slate-600 cursor-pointer"
+                              >
+                                <ChevronLeft className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === galleryImages.length - 1}
+                                onClick={() => moveGalleryImage(idx, 1)}
+                                title="Mover para direita"
+                                className="p-1 rounded hover:bg-slate-200 disabled:opacity-30 text-slate-600 cursor-pointer"
+                              >
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            {idx > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => makeCoverImage(idx)}
+                                title="Definir como capa"
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold text-[#0077E6] hover:bg-sky-50 cursor-pointer"
+                              >
+                                <Star className="w-3 h-3" />
+                                Capa
+                              </button>
+                            ) : (
+                              <span className="text-[10px] font-semibold text-slate-400 pr-1">
+                                #1
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                  <label
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+                      galleryImages.length >= MAX_GALLERY_IMAGES || Boolean(uploadingLabel)
+                        ? "bg-slate-100 text-slate-400 cursor-not-allowed"
+                        : "bg-[#0A143B] hover:bg-[#162356] text-white cursor-pointer"
+                    }`}
+                  >
                     <Upload className="w-4 h-4" />
-                    {uploading ? "Enviando..." : "Upload"}
+                    {uploadingLabel || "Enviar foto(s)"}
                     <input
                       type="file"
+                      multiple
+                      disabled={
+                        galleryImages.length >= MAX_GALLERY_IMAGES || Boolean(uploadingLabel)
+                      }
                       accept="image/png,image/jpeg,image/webp,image/gif"
                       onChange={handleFileUpload}
                       className="hidden"
                     />
                   </label>
+                  <input
+                    value={newImageUrl}
+                    onChange={(e) => setNewImageUrl(e.target.value)}
+                    placeholder="Ou cole uma URL de imagem (https://...)"
+                    className="flex-1 min-w-[200px] px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={addImageByUrl}
+                    disabled={!newImageUrl.trim() || galleryImages.length >= MAX_GALLERY_IMAGES}
+                    className="px-3 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 disabled:opacity-40 text-xs font-bold text-slate-700 cursor-pointer"
+                  >
+                    + URL
+                  </button>
                 </div>
               </div>
 

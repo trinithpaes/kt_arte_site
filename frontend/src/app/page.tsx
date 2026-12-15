@@ -10,6 +10,7 @@ import {
   Clock,
   ExternalLink,
   HelpCircle,
+  Images,
   Instagram,
   Lock,
   Mail,
@@ -27,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch, resolveImageUrl } from "@/lib/api";
+import ProductGallery from "@/components/ProductGallery";
 import { formatBRL } from "@/lib/format";
 import type { Product, StoreSettings } from "@/types";
 
@@ -633,7 +635,14 @@ export default function StoreHomePage() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
             {filteredProducts.map((product) => {
-              const imgUrl = resolveImageUrl(product.image_url);
+              const gallery =
+                product.gallery_images && product.gallery_images.length > 0
+                  ? product.gallery_images
+                  : product.image_url
+                  ? [product.image_url]
+                  : [];
+              const imgUrl = resolveImageUrl(gallery[0] || product.image_url);
+              const photoCount = gallery.length;
               return (
                 <article
                   key={product.id}
@@ -664,6 +673,12 @@ export default function StoreHomePage() {
                     {product.is_customizable && (
                       <span className="absolute bottom-3 left-3 px-2.5 py-0.5 rounded-full bg-white/95 text-[11px] font-extrabold text-[#EC2D94] shadow-sm">
                         ✦ Personalizável
+                      </span>
+                    )}
+                    {photoCount > 1 && (
+                      <span className="absolute bottom-3 right-3 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#0A143B]/85 text-[11px] font-bold text-white shadow-sm backdrop-blur-xs">
+                        <Images className="w-3 h-3 text-[#4BE1FF]" />
+                        {photoCount} fotos
                       </span>
                     )}
                   </div>
@@ -919,26 +934,24 @@ export default function StoreHomePage() {
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-3xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col md:flex-row overflow-hidden"
           >
-            {/* Imagem inteira sem cortes */}
-            <div className="relative md:w-[46%] shrink-0 bg-gradient-to-br from-[#F8FAFC] via-[#EC2D94]/6 to-[#0095FF]/8 flex items-center justify-center p-4 sm:p-6 max-h-[38vh] md:max-h-none border-b md:border-b-0 md:border-r border-slate-100">
-              {resolveImageUrl(selectedProduct.image_url) ? (
-                <img
-                  src={resolveImageUrl(selectedProduct.image_url) || ""}
-                  alt={selectedProduct.name}
-                  className="w-full h-full max-h-[34vh] md:max-h-[78vh] object-contain rounded-2xl"
-                />
-              ) : (
-                <img
-                  src="/logo-kt-artes.png"
-                  alt="KT.artes"
-                  className="h-16 w-auto opacity-85"
-                />
-              )}
+            {/* Galeria de fotos sem cortes */}
+            <div className="relative md:w-[46%] shrink-0 bg-gradient-to-br from-[#F8FAFC] via-[#EC2D94]/6 to-[#0095FF]/8 flex items-center justify-center p-4 sm:p-5 border-b md:border-b-0 md:border-r border-slate-100">
+              <ProductGallery
+                images={
+                  selectedProduct.gallery_images && selectedProduct.gallery_images.length > 0
+                    ? selectedProduct.gallery_images
+                    : selectedProduct.image_url
+                    ? [selectedProduct.image_url]
+                    : []
+                }
+                alt={selectedProduct.name}
+                compact
+              />
               <button
                 type="button"
                 onClick={() => setSelectedProduct(null)}
                 aria-label="Fechar detalhes do produto"
-                className="md:hidden absolute top-3 right-3 p-2 rounded-full bg-white/90 hover:bg-white text-slate-600 shadow-sm cursor-pointer"
+                className="md:hidden absolute top-3 right-3 p-2 rounded-full bg-white/90 hover:bg-white text-slate-600 shadow-sm cursor-pointer z-10"
               >
                 <X className="w-4 h-4" />
               </button>

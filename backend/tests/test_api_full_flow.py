@@ -149,9 +149,16 @@ def test_full_business_flow_store_quote_pdf_sale_production_cash_reports(client,
             "category": "Canecas",
             "description": "Caneca de porcelana 325ml personalizada sob encomenda",
             "price": "45.00",
+            "gallery_images": [
+                "https://cdn.exemplo.com/caneca-frente.png",
+                "https://cdn.exemplo.com/caneca-costas.png",
+                "https://cdn.exemplo.com/caneca-detalhe.png",
+            ],
             "is_published": True,
         },
     ).json()
+    assert product["image_url"] == "https://cdn.exemplo.com/caneca-frente.png"
+    assert len(product["gallery_images"]) == 3
 
     pub_products = client.get("/api/v1/store/products").json()
     assert len(pub_products) == 1
@@ -159,6 +166,11 @@ def test_full_business_flow_store_quote_pdf_sale_production_cash_reports(client,
     pub_detail = client.get(f"/api/v1/store/products/{product['id']}")
     assert pub_detail.status_code == 200
     assert pub_detail.json()["name"] == product["name"]
+    assert pub_detail.json()["gallery_images"] == [
+        "https://cdn.exemplo.com/caneca-frente.png",
+        "https://cdn.exemplo.com/caneca-costas.png",
+        "https://cdn.exemplo.com/caneca-detalhe.png",
+    ]
     assert "unit_cost" not in pub_detail.json()
 
     # Abrir caixa com R$ 100,00

@@ -2,7 +2,28 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+MAX_PRODUCT_GALLERY_IMAGES = 8
+
+
+def _clean_gallery_images(urls: list[str]) -> list[str]:
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw in urls:
+        url = (raw or "").strip()
+        if not url:
+            continue
+        if len(url) > 500:
+            raise ValueError("Cada URL de imagem pode ter no máximo 500 caracteres.")
+        if url not in seen:
+            seen.add(url)
+            cleaned.append(url)
+    if len(cleaned) > MAX_PRODUCT_GALLERY_IMAGES:
+        raise ValueError(
+            f"É permitido cadastrar no máximo {MAX_PRODUCT_GALLERY_IMAGES} fotos por produto."
+        )
+    return cleaned
 
 
 class ProductMaterialInput(BaseModel):
@@ -32,6 +53,7 @@ class ProductCreate(BaseModel):
     price: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
     extra_cost: Decimal = Field(default=Decimal("0"), ge=0, max_digits=12, decimal_places=2)
     image_url: str | None = Field(default=None, max_length=500)
+    gallery_images: list[str] | None = Field(default=None)
     is_customizable: bool = True
     production_days: int = Field(default=3, ge=0, le=365)
     is_published: bool = True
@@ -45,6 +67,13 @@ class ProductCreate(BaseModel):
             raise ValueError("Este campo não pode ficar em branco.")
         return cleaned
 
+    @field_validator("gallery_images")
+    @classmethod
+    def validate_gallery(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        return _clean_gallery_images(v)
+
 
 class ProductUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -55,6 +84,7 @@ class ProductUpdate(BaseModel):
     price: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
     extra_cost: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
     image_url: str | None = Field(default=None, max_length=500)
+    gallery_images: list[str] | None = Field(default=None)
     is_customizable: bool | None = None
     production_days: int | None = Field(default=None, ge=0, le=365)
     is_published: bool | None = None
@@ -71,6 +101,13 @@ class ProductUpdate(BaseModel):
             raise ValueError("Este campo não pode ficar em branco.")
         return cleaned
 
+    @field_validator("gallery_images")
+    @classmethod
+    def validate_gallery(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        return _clean_gallery_images(v)
+
 
 class PublicProductResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -81,12 +118,19 @@ class PublicProductResponse(BaseModel):
     description: str | None
     price: Decimal
     image_url: str | None
+    gallery_images: list[str] = Field(default_factory=list)
     is_customizable: bool
     production_days: int
     is_published: bool
     is_active: bool
     created_at: datetime
     updated_at: datetime
+
+    @model_validator(mode="after")
+    def ensure_gallery_fallback(self) -> "PublicProductResponse":
+        if not self.gallery_images and self.image_url:
+            self.gallery_images = [self.image_url]
+        return self
 
 
 class ProductResponse(PublicProductResponse):
