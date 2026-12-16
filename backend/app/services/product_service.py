@@ -142,6 +142,7 @@ class ProductService:
             variation_note=product.variation_note,
             is_customizable=product.is_customizable,
             production_days=product.production_days,
+            min_order_quantity=product.min_order_quantity,
             is_published=product.is_published,
             is_active=product.is_active,
             created_at=product.created_at,
@@ -258,6 +259,8 @@ class ProductService:
     ) -> ProductResponse:
         product = self._get_model(product_id)
         updates = payload.model_dump(exclude_unset=True)
+        if "min_order_quantity" in updates and updates["min_order_quantity"] is None:
+            updates.pop("min_order_quantity", None)
         recipe_input = payload.recipe_items if "recipe_items" in updates else None
         updates.pop("recipe_items", None)
 

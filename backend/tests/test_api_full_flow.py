@@ -733,6 +733,69 @@ def test_product_category_rename(client, auth_headers):
     assert "Camisetas Personalizadas" in pub_cats
 
 
+def test_product_min_order_quantity(client, auth_headers):
+    # Sem informar min_order_quantity, o padrão deve ser 1
+    default_prod = client.post(
+        "/api/v1/products",
+        headers=auth_headers,
+        json={
+            "name": "Chaveiro Avulso",
+            "category": "Brindes",
+            "price": "8.00",
+            "is_published": True,
+        },
+    )
+    assert default_prod.status_code == 201, default_prod.text
+    assert default_prod.json()["min_order_quantity"] == 1
 
+    # Valor 0 deve ser rejeitado na validação (422)
+    invalid_resp = client.post(
+        "/api/v1/products",
+        headers=auth_headers,
+        json={
+            "name": "Caneta Inválida",
+            "category": "Brindes",
+            "price": "5.00",
+            "min_order_quantity": 0,
+        },
+    )
+    assert invalid_resp.status_code == 422
 
+    # Criar produto com pedido mínimo de 20 unidades
+    pen_resp = client.post(
+        "/api/v1/products",
+        headers=auth_headers,
+        json={
+            "name": "Caneta Personalizada DTF UV",
+            "category": "Brindes",
+            "price": "6.50",
+            "min_order_quantity": 20,
+            "is_published": True,
+        },
+    )
+    assert pen_resp.status_code == 201, pen_resp.text
+    pen = pen_resp.json()
+    assert pen["min_order_quantity"] == 20
+
+    # Loja pública deve retornar min_order_quantity corretamente
+    pub_detail = client.get(f"/api/v1/store/products/{pen['id']}")
+    assert pub_detail.status_code == 200
+    assert pub_detail.json()["min_order_quantity"] == 20
+
+    # Atualizar pedido mínimo para 50 unidades e rejeitar 0 no PATCH
+    assert (
+        client.patch(
+            f"/api/v1/products/{pen['id']}",
+            headers=auth_headers,
+            json={"min_order_quantity": 0},
+        ).status_code
+        == 422
+    )
+    patched = client.patch(
+        f"/api/v1/products/{pen['id']}",
+        headers=auth_headers,
+        json={"min_order_quantity": 50},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["min_order_quantity"] == 50
 

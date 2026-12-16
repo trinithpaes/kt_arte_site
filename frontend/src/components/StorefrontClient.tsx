@@ -35,6 +35,7 @@ import {
   formatVariationsSummary,
   getCartItemKey,
   getMissingVariationNames,
+  getProductMinQty,
   hasMultipleSizeGroups,
   isSizeVariationGroup,
   selectVariationOption,
@@ -123,6 +124,8 @@ export default function StorefrontClient({
 
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [detailQty, setDetailQty] = useState<number>(1);
+  const [detailQtyText, setDetailQtyText] = useState<string>("1");
+  const [cartQtyDrafts, setCartQtyDrafts] = useState<Record<string, string>>({});
   const [detailNote, setDetailNote] = useState<string>("");
   const [detailVariations, setDetailVariations] = useState<Record<string, string>>({});
   const [detailVariationError, setDetailVariationError] = useState<string | null>(null);
@@ -132,7 +135,20 @@ export default function StorefrontClient({
   useEffect(() => {
     try {
       const saved = localStorage.getItem(CART_STORAGE_KEY);
-      if (saved) setCart(JSON.parse(saved));
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setCart(
+            parsed.map((item: CartItem) => ({
+              ...item,
+              quantity: Math.max(
+                Number(item.quantity) || 1,
+                getProductMinQty(item.product)
+              ),
+            }))
+          );
+        }
+      }
     } catch {
       // ignore corrupted storage
     }
@@ -220,10 +236,13 @@ export default function StorefrontClient({
 
   function addToCart(
     product: Product,
-    qty = 1,
+    qty?: number,
     customNote = "",
     selectedVariations?: Record<string, string>
   ) {
+    const minQty = getProductMinQty(product);
+    const requestedQty = qty && qty >= 1 ? Math.floor(qty) : minQty;
+    const effectiveQty = Math.max(requestedQty, minQty);
     const cleanVars =
       selectedVariations && Object.keys(selectedVariations).length > 0
         ? selectedVariations
@@ -237,7 +256,7 @@ export default function StorefrontClient({
             ? {
                 ...i,
                 cartKey: key,
-                quantity: i.quantity + qty,
+                quantity: Math.max(i.quantity + effectiveQty, minQty),
                 customNote: customNote.trim()
                   ? [i.customNote, customNote.trim()].filter(Boolean).join(" | ")
                   : i.customNote,
@@ -250,7 +269,7 @@ export default function StorefrontClient({
         {
           cartKey: key,
           product,
-          quantity: qty,
+          quantity: effectiveQty,
           customNote: customNote.trim(),
           selectedVariations: cleanVars,
         },
@@ -260,8 +279,10 @@ export default function StorefrontClient({
   }
 
   function openProductDetail(product: Product) {
+    const minQty = getProductMinQty(product);
     setSelectedProduct(product);
-    setDetailQty(1);
+    setDetailQty(minQty);
+    setDetailQtyText(String(minQty));
     setDetailNote("");
     setDetailVariations({});
     setDetailVariationError(null);
@@ -296,14 +317,35 @@ export default function StorefrontClient({
   }
 
   function updateQuantity(itemKey: string, delta: number) {
+    setCartQtyDrafts((prev) => {
+      if (!(itemKey in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[itemKey];
+      return copy;
+    });
     setCart((prev) =>
       prev
-        .map((item) =>
-          getCartItemKey(item) === itemKey
-            ? { ...item, quantity: item.quantity + delta }
-            : item
-        )
+        .map((item) => {
+          if (getCartItemKey(item) !== itemKey) return item;
+          const minQty = getProductMinQty(item.product);
+          const nextQty = item.quantity + delta;
+          if (minQty > 1) {
+            return { ...item, quantity: Math.max(minQty, nextQty) };
+          }
+          return { ...item, quantity: nextQty };
+        })
         .filter((item) => item.quantity > 0)
+    );
+  }
+
+  function setCartItemQuantity(itemKey: string, rawQty: number) {
+    setCart((prev) =>
+      prev.map((item) => {
+        if (getCartItemKey(item) !== itemKey) return item;
+        const minQty = getProductMinQty(item.product);
+        const safeQty = Number.isFinite(rawQty) ? Math.floor(rawQty) : minQty;
+        return { ...item, quantity: Math.max(minQty, safeQty) };
+      })
     );
   }
 
@@ -703,6 +745,7 @@ export default function StorefrontClient({
                   : [];
               const imgUrl = resolveImageUrl(gallery[0] || product.image_url);
               const photoCount = gallery.length;
+              const minQty = getProductMinQty(product);
               return (
                 <article
                   key={product.id}
@@ -774,7 +817,12 @@ export default function StorefrontClient({
                           Prazo: {product.production_days}{" "}
                           {product.production_days === 1 ? "dia" : "dias"}
                         </span>
-                        <span className="text-xl font-extrabold text-[#0A143B]">
+                        {minQty > 1 && (
+                          <span className="inline-block mt-1 mb-0.5 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
+                            Pedido mín.: {minQty} un.
+                          </span>
+                        )}
+                        <span className="text-xl font-extrabold text-[#0A143B] block">
                           {formatBRL(product.price)}
                         </span>
                       </div>
@@ -796,7 +844,7 @@ export default function StorefrontClient({
                           onClick={() =>
                             product.variations && product.variations.length > 0
                               ? openProductDetail(product)
-                              : addToCart(product)
+                              : addToCart(product, minQty)
                           }
                           className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#0A143B] hover:bg-[#EC2D94] text-white text-xs font-bold shadow-sm transition cursor-pointer"
                         >
@@ -1099,6 +1147,11 @@ export default function StorefrontClient({
                       {selectedProduct.production_days === 1 ? "dia" : "dias"}
                     </strong>
                   </span>
+                  {getProductMinQty(selectedProduct) > 1 && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
+                      Mín.: {getProductMinQty(selectedProduct)} un.
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -1183,26 +1236,70 @@ export default function StorefrontClient({
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-700">Quantidade</span>
-                    <div className="inline-flex items-center border border-slate-200 rounded-xl bg-white">
-                      <button
-                        type="button"
-                        onClick={() => setDetailQty((q) => Math.max(1, q - 1))}
-                        className="p-2 hover:bg-slate-100 rounded-l-xl cursor-pointer"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="px-4 text-sm font-bold">{detailQty}</span>
-                      <button
-                        type="button"
-                        onClick={() => setDetailQty((q) => q + 1)}
-                        className="p-2 hover:bg-slate-100 rounded-r-xl cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
+                  {(() => {
+                    const selectedMinQty = getProductMinQty(selectedProduct);
+                    return (
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <span className="text-xs font-bold text-slate-700">Quantidade</span>
+                          {selectedMinQty > 1 && (
+                            <span className="block text-[11px] text-amber-700 font-semibold">
+                              Pedido mínimo: {selectedMinQty} unidades
+                            </span>
+                          )}
+                        </div>
+                        <div className="inline-flex items-center border border-slate-200 rounded-xl bg-white">
+                          <button
+                            type="button"
+                            disabled={detailQty <= selectedMinQty}
+                            onClick={() => {
+                              const next = Math.max(selectedMinQty, detailQty - 1);
+                              setDetailQty(next);
+                              setDetailQtyText(String(next));
+                            }}
+                            className="p-2 hover:bg-slate-100 rounded-l-xl cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            aria-label="Quantidade do produto"
+                            value={detailQtyText}
+                            onChange={(e) => {
+                              const digits = e.target.value.replace(/\D/g, "");
+                              setDetailQtyText(digits);
+                              const parsed = parseInt(digits, 10);
+                              if (!Number.isNaN(parsed) && parsed >= selectedMinQty) {
+                                setDetailQty(parsed);
+                              }
+                            }}
+                            onBlur={() => {
+                              const parsed = parseInt(detailQtyText, 10);
+                              const clamped =
+                                !Number.isNaN(parsed) && parsed >= selectedMinQty
+                                  ? parsed
+                                  : selectedMinQty;
+                              setDetailQty(clamped);
+                              setDetailQtyText(String(clamped));
+                            }}
+                            className="w-14 text-center text-sm font-bold bg-transparent focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = Math.max(selectedMinQty, detailQty + 1);
+                              setDetailQty(next);
+                              setDetailQtyText(String(next));
+                            }}
+                            className="p-2 hover:bg-slate-100 rounded-r-xl cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {selectedProduct.is_customizable && (
                     <div>
@@ -1235,7 +1332,13 @@ export default function StorefrontClient({
                       );
                       return;
                     }
-                    addToCart(selectedProduct, detailQty, detailNote, detailVariations);
+                    const selectedMinQty = getProductMinQty(selectedProduct);
+                    const parsedTyped = parseInt(detailQtyText, 10);
+                    const finalQty =
+                      !Number.isNaN(parsedTyped) && parsedTyped >= selectedMinQty
+                        ? parsedTyped
+                        : Math.max(selectedMinQty, detailQty);
+                    addToCart(selectedProduct, finalQty, detailNote, detailVariations);
                     setSelectedProduct(null);
                   }}
                   className="w-full py-3 px-4 rounded-xl kt-gradient kt-gradient-hover text-white font-bold text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
@@ -1282,6 +1385,11 @@ export default function StorefrontClient({
                   {cart.map((item) => {
                     const itemKey = getCartItemKey(item);
                     const varsSummary = formatVariationsSummary(item.selectedVariations);
+                    const minQty = getProductMinQty(item.product);
+                    const qtyInputVal =
+                      itemKey in cartQtyDrafts
+                        ? cartQtyDrafts[itemKey]
+                        : String(item.quantity);
                     return (
                       <div
                         key={itemKey}
@@ -1295,6 +1403,11 @@ export default function StorefrontClient({
                             {varsSummary && (
                               <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-[#0A143B]/10 text-[#0A143B] text-[11px] font-bold">
                                 {varsSummary}
+                              </span>
+                            )}
+                            {minQty > 1 && (
+                              <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
+                                Pedido mínimo: {minQty} un.
                               </span>
                             )}
                             <p className="text-xs text-[#0077E6] font-bold mt-0.5">
@@ -1313,13 +1426,50 @@ export default function StorefrontClient({
                         <div className="flex items-center justify-between">
                           <div className="inline-flex items-center bg-white border border-slate-200 rounded-xl">
                             <button
+                              type="button"
+                              disabled={minQty > 1 && item.quantity <= minQty}
                               onClick={() => updateQuantity(itemKey, -1)}
-                              className="p-1.5 hover:bg-slate-100 rounded-l-xl cursor-pointer"
+                              title={
+                                minQty > 1 && item.quantity <= minQty
+                                  ? "Quantidade mínima atingida. Use a lixeira para remover."
+                                  : "Diminuir quantidade"
+                              }
+                              className="p-1.5 hover:bg-slate-100 rounded-l-xl cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                             >
                               <Minus className="w-3.5 h-3.5" />
                             </button>
-                            <span className="px-3 text-sm font-bold">{item.quantity}</span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              aria-label={`Quantidade de ${item.product.name}`}
+                              value={qtyInputVal}
+                              onChange={(e) => {
+                                const digits = e.target.value.replace(/\D/g, "");
+                                setCartQtyDrafts((prev) => ({ ...prev, [itemKey]: digits }));
+                                const parsed = parseInt(digits, 10);
+                                if (!Number.isNaN(parsed) && parsed >= minQty) {
+                                  setCartItemQuantity(itemKey, parsed);
+                                }
+                              }}
+                              onBlur={() => {
+                                const raw = cartQtyDrafts[itemKey];
+                                if (raw !== undefined) {
+                                  const parsed = parseInt(raw, 10);
+                                  setCartItemQuantity(
+                                    itemKey,
+                                    !Number.isNaN(parsed) && parsed >= minQty ? parsed : minQty
+                                  );
+                                  setCartQtyDrafts((prev) => {
+                                    const copy = { ...prev };
+                                    delete copy[itemKey];
+                                    return copy;
+                                  });
+                                }
+                              }}
+                              className="w-12 text-center text-sm font-bold bg-transparent focus:outline-none"
+                            />
                             <button
+                              type="button"
                               onClick={() => updateQuantity(itemKey, 1)}
                               className="p-1.5 hover:bg-slate-100 rounded-r-xl cursor-pointer"
                             >

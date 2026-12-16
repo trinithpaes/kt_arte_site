@@ -10,6 +10,11 @@ export interface CartItem {
   selectedVariations?: Record<string, string>;
 }
 
+export function getProductMinQty(product: Pick<Product, "min_order_quantity">): number {
+  const val = Number(product.min_order_quantity ?? 1);
+  return Number.isFinite(val) && val >= 1 ? Math.floor(val) : 1;
+}
+
 export function isSizeVariationGroup(name: string): boolean {
   const normalized = name
     .normalize("NFD")

@@ -87,6 +87,7 @@ export default function ProductsPage() {
   const [variationDrafts, setVariationDrafts] = useState<VariationDraftGroup[]>([]);
   const [variationNote, setVariationNote] = useState("");
   const [productionDays, setProductionDays] = useState("3");
+  const [minOrderQuantity, setMinOrderQuantity] = useState("1");
   const [isCustomizable, setIsCustomizable] = useState(true);
   const [isPublished, setIsPublished] = useState(true);
   const [recipeItems, setRecipeItems] = useState<RecipeDraftItem[]>([]);
@@ -310,6 +311,7 @@ export default function ProductsPage() {
     setVariationDrafts([]);
     setVariationNote("");
     setProductionDays("3");
+    setMinOrderQuantity("1");
     setIsCustomizable(true);
     setIsPublished(true);
     setRecipeItems([]);
@@ -343,6 +345,7 @@ export default function ProductsPage() {
     );
     setVariationNote(p.variation_note || "");
     setProductionDays(String(p.production_days));
+    setMinOrderQuantity(String(Math.max(1, p.min_order_quantity ?? 1)));
     setIsCustomizable(p.is_customizable);
     setIsPublished(p.is_published);
     setRecipeItems(
@@ -498,6 +501,14 @@ export default function ProductsPage() {
       setFeedback({ type: "err", text: "Informe um preço de venda válido em reais." });
       return;
     }
+    const parsedMinQty = Math.floor(Number(minOrderQuantity || 1));
+    if (!Number.isFinite(parsedMinQty) || parsedMinQty < 1) {
+      setFeedback({
+        type: "err",
+        text: "O pedido mínimo deve ser de pelo menos 1 unidade.",
+      });
+      return;
+    }
 
     const cleanedRecipe = recipeItems
       .filter((r) => r.raw_material_id && Number(r.quantity) > 0)
@@ -530,6 +541,7 @@ export default function ProductsPage() {
       variations: cleanedVariations,
       variation_note: variationNote.trim() || null,
       production_days: Number(productionDays || 0),
+      min_order_quantity: parsedMinQty,
       is_customizable: isCustomizable,
       is_published: isPublished,
       recipe_items: cleanedRecipe,
@@ -897,6 +909,11 @@ export default function ProductsPage() {
                             <p className="font-semibold text-slate-900">{p.name}</p>
                             <p className="text-xs text-slate-500 flex items-center gap-2 flex-wrap">
                               <span>Prazo: {p.production_days}d</span>
+                              {(p.min_order_quantity ?? 1) > 1 && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
+                                  Mín.: {p.min_order_quantity} un.
+                                </span>
+                              )}
                               {photoCount > 1 && (
                                 <span className="inline-flex items-center gap-1 text-[#EC2D94] font-medium">
                                   <Images className="w-3 h-3" />
@@ -1142,7 +1159,7 @@ export default function ProductsPage() {
                 </div>
               </div>
 
-              <div className="grid sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Preço de Venda (R$) *
@@ -1205,7 +1222,27 @@ export default function ProductsPage() {
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Pedido mínimo (un.)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={minOrderQuantity}
+                    onChange={(e) => setMinOrderQuantity(e.target.value)}
+                    placeholder="1"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
               </div>
+              {Number(minOrderQuantity) > 1 && (
+                <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5">
+                  Na loja virtual, o cliente só poderá pedir este produto a partir de{" "}
+                  <strong>{Math.floor(Number(minOrderQuantity))} unidades</strong>.
+                </p>
+              )}
 
               {/* Ficha Técnica (Receita) */}
               <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">

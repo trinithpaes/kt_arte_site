@@ -82,6 +82,7 @@ export interface Product {
   variation_note?: string | null;
   is_customizable: boolean;
   production_days: number;
+  min_order_quantity?: number;
   is_published: boolean;
   is_active: boolean;
   has_sales: boolean;

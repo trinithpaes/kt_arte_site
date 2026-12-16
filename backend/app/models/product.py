@@ -30,6 +30,7 @@ class Product(Base):
         CheckConstraint("price >= 0", name="ck_products_price_non_negative"),
         CheckConstraint("extra_cost >= 0", name="ck_products_extra_cost_non_negative"),
         CheckConstraint("production_days >= 0", name="ck_products_production_days_non_negative"),
+        CheckConstraint("min_order_quantity >= 1", name="ck_products_min_order_quantity_positive"),
         Index("ix_products_is_active", "is_active"),
         Index("ix_products_is_published", "is_published"),
         Index("ix_products_category", "category"),
@@ -66,6 +67,9 @@ class Product(Base):
     )
     production_days: Mapped[int] = mapped_column(
         Integer, nullable=False, default=3, server_default="3"
+    )
+    min_order_quantity: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
     )
     is_published: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"

@@ -114,6 +114,7 @@ class ProductCreate(BaseModel):
     variation_note: str | None = Field(default=None, max_length=255)
     is_customizable: bool = True
     production_days: int = Field(default=3, ge=0, le=365)
+    min_order_quantity: int = Field(default=1, ge=1, le=100000)
     is_published: bool = True
     recipe_items: list[ProductMaterialInput] = Field(default_factory=list)
 
@@ -161,6 +162,7 @@ class ProductUpdate(BaseModel):
     variation_note: str | None = Field(default=None, max_length=255)
     is_customizable: bool | None = None
     production_days: int | None = Field(default=None, ge=0, le=365)
+    min_order_quantity: int | None = Field(default=None, ge=1, le=100000)
     is_published: bool | None = None
     is_active: bool | None = None
     recipe_items: list[ProductMaterialInput] | None = None
@@ -213,6 +215,7 @@ class PublicProductResponse(BaseModel):
     variation_note: str | None = None
     is_customizable: bool
     production_days: int
+    min_order_quantity: int = 1
     is_published: bool
     is_active: bool
     created_at: datetime
