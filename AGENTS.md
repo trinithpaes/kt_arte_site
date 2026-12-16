@@ -77,3 +77,4 @@ O projeto tem dupla finalidade: **uso real no dia a dia da loja** e **aprendizad
 
 - Glossário do domínio: [docs/glossary.md](./docs/glossary.md)
 - Registros de Decisão Arquitetural (ADRs): [docs/adr/README.md](./docs/adr/README.md)
+- Guia de e-mail profissional: [docs/email-profissional.md](./docs/email-profissional.md)
