@@ -307,7 +307,7 @@ export default function ProductDetailClient({
                   </strong>
                 </span>
                 {minQty > 1 && (
-                  <span className="px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold whitespace-nowrap">
                     Pedido mínimo: {minQty} unidades
                   </span>
                 )}
@@ -569,7 +569,7 @@ export default function ProductDetailClient({
                           {formatBRL(rel.price)}
                         </span>
                         {relMinQty > 1 && (
-                          <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
+                          <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold whitespace-nowrap">
                             Mín.: {relMinQty} un.
                           </span>
                         )}

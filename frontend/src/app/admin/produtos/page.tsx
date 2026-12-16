@@ -910,7 +910,7 @@ export default function ProductsPage() {
                             <p className="text-xs text-slate-500 flex items-center gap-2 flex-wrap">
                               <span>Prazo: {p.production_days}d</span>
                               {(p.min_order_quantity ?? 1) > 1 && (
-                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-semibold whitespace-nowrap">
                                   Mín.: {p.min_order_quantity} un.
                                 </span>
                               )}

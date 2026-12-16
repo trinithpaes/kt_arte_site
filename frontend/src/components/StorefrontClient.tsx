@@ -811,18 +811,20 @@ export default function StorefrontClient({
                         ))}
                       </div>
                     )}
+                    {minQty > 1 && (
+                      <div className="mt-2.5">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold whitespace-nowrap">
+                          Pedido mínimo: {minQty} unidades
+                        </span>
+                      </div>
+                    )}
                     <div className="mt-5 pt-4 border-t border-slate-100 flex items-end justify-between gap-2">
-                      <div>
-                        <span className="text-[11px] text-slate-400 block">
+                      <div className="min-w-0">
+                        <span className="text-[11px] text-slate-400 block whitespace-nowrap">
                           Prazo: {product.production_days}{" "}
                           {product.production_days === 1 ? "dia" : "dias"}
                         </span>
-                        {minQty > 1 && (
-                          <span className="inline-block mt-1 mb-0.5 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
-                            Pedido mín.: {minQty} un.
-                          </span>
-                        )}
-                        <span className="text-xl font-extrabold text-[#0A143B] block">
+                        <span className="text-xl font-extrabold text-[#0A143B] block whitespace-nowrap">
                           {formatBRL(product.price)}
                         </span>
                       </div>
@@ -1148,7 +1150,7 @@ export default function StorefrontClient({
                     </strong>
                   </span>
                   {getProductMinQty(selectedProduct) > 1 && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
+                    <span className="px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold whitespace-nowrap">
                       Mín.: {getProductMinQty(selectedProduct)} un.
                     </span>
                   )}
@@ -1406,7 +1408,7 @@ export default function StorefrontClient({
                               </span>
                             )}
                             {minQty > 1 && (
-                              <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
+                              <span className="inline-block mt-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold whitespace-nowrap">
                                 Pedido mínimo: {minQty} un.
                               </span>
                             )}
