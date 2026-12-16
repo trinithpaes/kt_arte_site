@@ -366,3 +366,30 @@ class ProductService:
             "reassigned_count": len(matching),
             "replacement_category": replacement,
         }
+
+    def rename_category(self, old_category: str, new_category: str) -> dict:
+        old = old_category.strip()
+        new = new_category.strip()
+        if old == new:
+            raise ValidationDomainError(
+                "Informe um novo nome diferente para a categoria."
+            )
+
+        matching = list(
+            self.db.scalars(
+                select(Product).where(
+                    func.lower(func.trim(Product.category)) == old.lower()
+                )
+            ).all()
+        )
+
+        if matching:
+            for prod in matching:
+                prod.category = new
+            self.db.commit()
+
+        return {
+            "old_category": old,
+            "new_category": new,
+            "updated_count": len(matching),
+        }

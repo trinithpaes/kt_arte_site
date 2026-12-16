@@ -692,6 +692,47 @@ def test_product_category_delete_and_reassignment(client, auth_headers):
     assert "Camisetas" in pub_cats
 
 
+def test_product_category_rename(client, auth_headers):
+    prod = client.post(
+        "/api/v1/products",
+        headers=auth_headers,
+        json={
+            "name": "Camisa Renomear",
+            "category": "Camisetas",
+            "price": "39.90",
+            "is_published": True,
+        },
+    ).json()
+
+    same_resp = client.post(
+        "/api/v1/products/categories/rename",
+        headers=auth_headers,
+        json={"old_category": "Camisetas", "new_category": "Camisetas"},
+    )
+    assert same_resp.status_code == 400
+
+    ok_resp = client.post(
+        "/api/v1/products/categories/rename",
+        headers=auth_headers,
+        json={
+            "old_category": "Camisetas",
+            "new_category": "Camisetas Personalizadas",
+        },
+    )
+    assert ok_resp.status_code == 200, ok_resp.text
+    assert ok_resp.json()["updated_count"] == 1
+    assert ok_resp.json()["new_category"] == "Camisetas Personalizadas"
+
+    updated_prod = client.get(
+        f"/api/v1/products/{prod['id']}", headers=auth_headers
+    ).json()
+    assert updated_prod["category"] == "Camisetas Personalizadas"
+
+    pub_cats = client.get("/api/v1/store/categories").json()
+    assert "Camisetas" not in pub_cats
+    assert "Camisetas Personalizadas" in pub_cats
+
+
 
 
 

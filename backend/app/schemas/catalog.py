@@ -260,6 +260,21 @@ class ProductCategoryDeleteRequest(BaseModel):
         return cleaned or None
 
 
+class ProductCategoryRenameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    old_category: str = Field(min_length=1, max_length=80)
+    new_category: str = Field(min_length=1, max_length=80)
+
+    @field_validator("old_category", "new_category")
+    @classmethod
+    def validate_not_blank(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("O nome da categoria não pode ficar em branco.")
+        return cleaned
+
+
 class CustomerCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

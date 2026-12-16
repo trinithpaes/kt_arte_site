@@ -99,6 +99,9 @@ export default function ProductsPage() {
   const [customReplacementCategory, setCustomReplacementCategory] = useState("");
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const [deletingCategoryBusy, setDeletingCategoryBusy] = useState(false);
+  const [renamingCategory, setRenamingCategory] = useState<string | null>(null);
+  const [renameCategoryValue, setRenameCategoryValue] = useState("");
+  const [renamingCategoryBusy, setRenamingCategoryBusy] = useState(false);
 
   function persistCategories(list: string[]) {
     try {
@@ -136,6 +139,37 @@ export default function ProductsPage() {
       const last = localStorage.getItem(LAST_CATEGORY_KEY)?.trim();
       if (last && last.toLocaleLowerCase("pt-BR") === targetKey) {
         localStorage.removeItem(LAST_CATEGORY_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function renamePersistedCategory(oldName: string, newName: string) {
+    const oldKey = oldName.trim().toLocaleLowerCase("pt-BR");
+    const cleanNew = newName.trim();
+    if (!cleanNew) return;
+    setStoredCategories((prev) => {
+      const seen = new Map<string, string>();
+      prev
+        .filter((c) => c.trim().toLocaleLowerCase("pt-BR") !== oldKey)
+        .concat(cleanNew)
+        .forEach((raw) => {
+          const clean = raw.trim();
+          if (!clean) return;
+          const key = clean.toLocaleLowerCase("pt-BR");
+          if (!seen.has(key)) seen.set(key, clean);
+        });
+      const next = Array.from(seen.values()).sort((a, b) =>
+        a.localeCompare(b, "pt-BR", { sensitivity: "base" })
+      );
+      persistCategories(next);
+      return next;
+    });
+    try {
+      const last = localStorage.getItem(LAST_CATEGORY_KEY)?.trim();
+      if (last && last.toLocaleLowerCase("pt-BR") === oldKey) {
+        localStorage.setItem(LAST_CATEGORY_KEY, cleanNew);
       }
     } catch {
       // ignore storage errors
@@ -646,6 +680,7 @@ export default function ProductsPage() {
   function handleRequestDeleteCategory(catName: string) {
     const clean = catName.trim();
     if (!clean) return;
+    setRenamingCategory(null);
     const count = categoryCounts.get(clean.toLocaleLowerCase("pt-BR")) || 0;
     const others = availableCategories.filter(
       (c) => c.toLocaleLowerCase("pt-BR") !== clean.toLocaleLowerCase("pt-BR")
@@ -662,6 +697,67 @@ export default function ProductsPage() {
 
     if (!confirm(`Deseja excluir a categoria "${clean}"?`)) return;
     void executeDeleteCategory(clean, null);
+  }
+
+  function startRenameCategory(catName: string) {
+    setDeletingCategory(null);
+    setCategoryError(null);
+    setRenamingCategory(catName);
+    setRenameCategoryValue(catName);
+    setCategoryModalOpen(true);
+  }
+
+  async function executeRenameCategory(oldName: string, rawNewName: string) {
+    const cleanNew = rawNewName.trim();
+    if (!cleanNew) {
+      setCategoryError("Informe o novo nome da categoria.");
+      return;
+    }
+    if (cleanNew === oldName.trim()) {
+      setCategoryError("Informe um nome diferente para a categoria.");
+      return;
+    }
+
+    setRenamingCategoryBusy(true);
+    setCategoryError(null);
+    setFeedback(null);
+    try {
+      const res = await apiFetch<{
+        old_category: string;
+        new_category: string;
+        updated_count: number;
+      }>("/api/v1/products/categories/rename", {
+        method: "POST",
+        body: JSON.stringify({
+          old_category: oldName,
+          new_category: cleanNew,
+        }),
+      });
+
+      renamePersistedCategory(oldName, res.new_category);
+      if (
+        category.trim().toLocaleLowerCase("pt-BR") ===
+        oldName.trim().toLocaleLowerCase("pt-BR")
+      ) {
+        setCategory(res.new_category);
+      }
+      setRenamingCategory(null);
+      setRenameCategoryValue("");
+      setFeedback({
+        type: "ok",
+        text:
+          res.updated_count > 0
+            ? `Categoria "${res.old_category}" renomeada para "${res.new_category}" (${res.updated_count} produto(s) atualizado(s)).`
+            : `Categoria "${res.old_category}" renomeada para "${res.new_category}".`,
+      });
+      await loadProducts();
+    } catch (err) {
+      setCategoryError(
+        err instanceof Error ? err.message : "Erro ao renomear categoria."
+      );
+    } finally {
+      setRenamingCategoryBusy(false);
+    }
   }
 
   function marginBadgeClass(margin: number | null) {
@@ -687,6 +783,7 @@ export default function ProductsPage() {
             type="button"
             onClick={() => {
               setDeletingCategory(null);
+              setRenamingCategory(null);
               setCategoryError(null);
               setCategoryModalOpen(true);
             }}
@@ -1008,6 +1105,22 @@ export default function ProductsPage() {
                         ))}
                         <option value={NEW_CATEGORY_SENTINEL}>+ Nova categoria...</option>
                       </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          startRenameCategory(
+                            availableCategories.includes(category)
+                              ? category
+                              : availableCategories[0] || ""
+                          )
+                        }
+                        disabled={availableCategories.length === 0}
+                        title="Renomear categoria selecionada"
+                        aria-label="Renomear categoria selecionada"
+                        className="p-2 rounded-xl border border-slate-200 hover:bg-sky-50 hover:border-sky-200 text-[#0077E6] disabled:opacity-35 shrink-0 cursor-pointer"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
                       <button
                         type="button"
                         onClick={() =>
@@ -1625,7 +1738,7 @@ export default function ProductsPage() {
                   Gerenciar Categorias
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Exclua categorias sem uso ou mova os produtos vinculados para outra categoria
+                  Renomeie ou exclua categorias; os produtos vinculados são atualizados automaticamente
                 </p>
               </div>
               <button
@@ -1633,6 +1746,7 @@ export default function ProductsPage() {
                 onClick={() => {
                   setCategoryModalOpen(false);
                   setDeletingCategory(null);
+                  setRenamingCategory(null);
                   setCategoryError(null);
                 }}
                 className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
@@ -1723,26 +1837,80 @@ export default function ProductsPage() {
             <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto border border-slate-200 rounded-xl">
               {availableCategories.map((cat) => {
                 const count = categoryCounts.get(cat.toLocaleLowerCase("pt-BR")) || 0;
+                const isRenaming = renamingCategory === cat;
                 return (
                   <div
                     key={cat}
                     className="px-4 py-2.5 flex items-center justify-between gap-3 bg-white hover:bg-slate-50"
                   >
-                    <div>
-                      <p className="text-sm font-semibold text-slate-900">{cat}</p>
-                      <p className="text-[11px] text-slate-500">
-                        {count} {count === 1 ? "produto" : "produtos"} na lista atual
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={deletingCategoryBusy}
-                      onClick={() => handleRequestDeleteCategory(cat)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 hover:bg-rose-50 text-rose-600 text-xs font-bold disabled:opacity-40 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Excluir
-                    </button>
+                    {isRenaming ? (
+                      <div className="flex-1 flex flex-wrap items-center gap-2">
+                        <input
+                          autoFocus
+                          value={renameCategoryValue}
+                          onChange={(e) => setRenameCategoryValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void executeRenameCategory(cat, renameCategoryValue);
+                            } else if (e.key === "Escape") {
+                              setRenamingCategory(null);
+                              setCategoryError(null);
+                            }
+                          }}
+                          maxLength={80}
+                          className="flex-1 min-w-[160px] px-3 py-1.5 rounded-lg border border-[#0095FF] text-sm focus:outline-none focus:ring-2 focus:ring-[#0095FF]/15"
+                        />
+                        <button
+                          type="button"
+                          disabled={renamingCategoryBusy}
+                          onClick={() => executeRenameCategory(cat, renameCategoryValue)}
+                          className="px-3 py-1.5 rounded-lg bg-[#0A143B] hover:bg-[#13225C] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                        >
+                          {renamingCategoryBusy ? "Salvando..." : "Salvar"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={renamingCategoryBusy}
+                          onClick={() => {
+                            setRenamingCategory(null);
+                            setCategoryError(null);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div>
+                          <p className="text-sm font-semibold text-slate-900">{cat}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {count} {count === 1 ? "produto" : "produtos"} na lista atual
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={deletingCategoryBusy || renamingCategoryBusy}
+                            onClick={() => startRenameCategory(cat)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-sky-50 hover:border-sky-200 text-[#0077E6] text-xs font-bold disabled:opacity-40 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingCategoryBusy || renamingCategoryBusy}
+                            onClick={() => handleRequestDeleteCategory(cat)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 hover:bg-rose-50 text-rose-600 text-xs font-bold disabled:opacity-40 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Excluir
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 );
               })}

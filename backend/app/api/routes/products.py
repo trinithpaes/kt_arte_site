@@ -7,6 +7,7 @@ from app.api.deps import get_current_admin
 from app.database.connection import get_db
 from app.schemas.catalog import (
     ProductCategoryDeleteRequest,
+    ProductCategoryRenameRequest,
     ProductCreate,
     ProductResponse,
     ProductUpdate,
@@ -53,6 +54,15 @@ def delete_product_category(
 ):
     return ProductService(db).delete_category(
         payload.category, payload.replacement_category
+    )
+
+
+@router.post("/categories/rename")
+def rename_product_category(
+    payload: ProductCategoryRenameRequest, db: Session = Depends(get_db)
+):
+    return ProductService(db).rename_category(
+        payload.old_category, payload.new_category
     )
 
 
