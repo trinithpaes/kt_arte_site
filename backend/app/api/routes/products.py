@@ -5,7 +5,12 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_admin
 from app.database.connection import get_db
-from app.schemas.catalog import ProductCreate, ProductResponse, ProductUpdate
+from app.schemas.catalog import (
+    ProductCategoryDeleteRequest,
+    ProductCreate,
+    ProductResponse,
+    ProductUpdate,
+)
 from app.services.product_service import ProductService
 from app.services.storage_service import save_product_image
 
@@ -40,6 +45,15 @@ async def upload_product_image(file: UploadFile = File(...)):
     content = await file.read()
     image_url = save_product_image(file.filename, content)
     return {"image_url": image_url}
+
+
+@router.post("/categories/delete")
+def delete_product_category(
+    payload: ProductCategoryDeleteRequest, db: Session = Depends(get_db)
+):
+    return ProductService(db).delete_category(
+        payload.category, payload.replacement_category
+    )
 
 
 @router.get("/{product_id}", response_model=ProductResponse)

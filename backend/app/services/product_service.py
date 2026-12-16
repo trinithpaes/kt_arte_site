@@ -336,3 +336,33 @@ class ProductService:
             p.id: self.calculate_product_cost_summary(p, materials_map)["unit_cost"]
             for p in products
         }
+
+    def delete_category(
+        self, category: str, replacement_category: str | None = None
+    ) -> dict:
+        target = category.strip()
+        replacement = replacement_category.strip() if replacement_category else None
+
+        matching = list(
+            self.db.scalars(
+                select(Product).where(
+                    func.lower(func.trim(Product.category)) == target.lower()
+                )
+            ).all()
+        )
+
+        if matching:
+            if not replacement or replacement.lower() == target.lower():
+                raise ValidationDomainError(
+                    f"Existem {len(matching)} produto(s) vinculados à categoria '{target}'. "
+                    "Informe uma categoria substituta diferente para movê-los."
+                )
+            for prod in matching:
+                prod.category = replacement
+            self.db.commit()
+
+        return {
+            "deleted_category": target,
+            "reassigned_count": len(matching),
+            "replacement_category": replacement,
+        }

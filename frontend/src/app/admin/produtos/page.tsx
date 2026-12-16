@@ -16,6 +16,7 @@ import {
   Search,
   SlidersHorizontal,
   Star,
+  Tag,
   Trash2,
   Upload,
   X,
@@ -92,6 +93,21 @@ export default function ProductsPage() {
   const [desiredMargin, setDesiredMargin] = useState("50");
   const [uploadingLabel, setUploadingLabel] = useState<string | null>(null);
 
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [deletingCategory, setDeletingCategory] = useState<string | null>(null);
+  const [replacementCategory, setReplacementCategory] = useState("");
+  const [customReplacementCategory, setCustomReplacementCategory] = useState("");
+  const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [deletingCategoryBusy, setDeletingCategoryBusy] = useState(false);
+
+  function persistCategories(list: string[]) {
+    try {
+      localStorage.setItem(SAVED_CATEGORIES_KEY, JSON.stringify(list));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   function mergeAndPersistCategories(names: string[]) {
     setStoredCategories((prev) => {
       const seen = new Map<string, string>();
@@ -104,13 +120,26 @@ export default function ProductsPage() {
       const next = Array.from(seen.values()).sort((a, b) =>
         a.localeCompare(b, "pt-BR", { sensitivity: "base" })
       );
-      try {
-        localStorage.setItem(SAVED_CATEGORIES_KEY, JSON.stringify(next));
-      } catch {
-        // ignore storage errors
-      }
+      persistCategories(next);
       return next;
     });
+  }
+
+  function removePersistedCategory(catName: string) {
+    const targetKey = catName.trim().toLocaleLowerCase("pt-BR");
+    setStoredCategories((prev) => {
+      const next = prev.filter((c) => c.trim().toLocaleLowerCase("pt-BR") !== targetKey);
+      persistCategories(next);
+      return next;
+    });
+    try {
+      const last = localStorage.getItem(LAST_CATEGORY_KEY)?.trim();
+      if (last && last.toLocaleLowerCase("pt-BR") === targetKey) {
+        localStorage.removeItem(LAST_CATEGORY_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
   }
 
   useEffect(() => {
@@ -119,7 +148,9 @@ export default function ProductsPage() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          mergeAndPersistCategories(parsed.filter((item): item is string => typeof item === "string"));
+          mergeAndPersistCategories(
+            parsed.filter((item): item is string => typeof item === "string")
+          );
         }
       }
     } catch {
@@ -127,10 +158,21 @@ export default function ProductsPage() {
     }
   }, []);
 
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    products.forEach((p) => {
+      const key = (p.category || "").trim().toLocaleLowerCase("pt-BR");
+      if (!key) return;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    return counts;
+  }, [products]);
+
   const availableCategories = useMemo(() => {
     const seen = new Map<string, string>();
-    const defaults = ["Personalizados"];
-    [...defaults, ...storedCategories, ...products.map((p) => p.category)].forEach((raw) => {
+    const combined = [...storedCategories, ...products.map((p) => p.category)];
+    const source = combined.length > 0 ? combined : ["Personalizados"];
+    source.forEach((raw) => {
       const clean = (raw || "").trim();
       if (!clean) return;
       const key = clean.toLocaleLowerCase("pt-BR");
@@ -216,7 +258,9 @@ export default function ProductsPage() {
     let defaultCat = availableCategories[0] || "Personalizados";
     try {
       const lastCat = localStorage.getItem(LAST_CATEGORY_KEY)?.trim();
-      if (lastCat) defaultCat = lastCat;
+      if (lastCat && availableCategories.some((c) => c.toLowerCase() === lastCat.toLowerCase())) {
+        defaultCat = lastCat;
+      }
     } catch {
       // ignore storage errors
     }
@@ -542,6 +586,84 @@ export default function ProductsPage() {
     }
   }
 
+  async function executeDeleteCategory(catName: string, replacement: string | null) {
+    setDeletingCategoryBusy(true);
+    setCategoryError(null);
+    setFeedback(null);
+    try {
+      const res = await apiFetch<{
+        deleted_category: string;
+        reassigned_count: number;
+        replacement_category: string | null;
+      }>("/api/v1/products/categories/delete", {
+        method: "POST",
+        body: JSON.stringify({
+          category: catName,
+          replacement_category: replacement ? replacement.trim() : null,
+        }),
+      });
+
+      removePersistedCategory(catName);
+      if (res.replacement_category) {
+        mergeAndPersistCategories([res.replacement_category]);
+      }
+
+      const fallbackCat =
+        res.replacement_category ||
+        availableCategories.find(
+          (c) => c.toLocaleLowerCase("pt-BR") !== catName.toLocaleLowerCase("pt-BR")
+        ) ||
+        "Personalizados";
+      if (category.trim().toLocaleLowerCase("pt-BR") === catName.trim().toLocaleLowerCase("pt-BR")) {
+        setCategory(fallbackCat);
+      }
+
+      setDeletingCategory(null);
+      setReplacementCategory("");
+      setCustomReplacementCategory("");
+      setFeedback({
+        type: "ok",
+        text:
+          res.reassigned_count > 0
+            ? `Categoria "${res.deleted_category}" excluída e ${res.reassigned_count} produto(s) movido(s) para "${res.replacement_category}".`
+            : `Categoria "${res.deleted_category}" excluída com sucesso.`,
+      });
+      await loadProducts();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Erro ao excluir categoria.";
+      const others = availableCategories.filter(
+        (c) => c.toLocaleLowerCase("pt-BR") !== catName.trim().toLocaleLowerCase("pt-BR")
+      );
+      setDeletingCategory(catName);
+      setReplacementCategory((curr) => curr || others[0] || "");
+      setCategoryModalOpen(true);
+      setCategoryError(msg);
+    } finally {
+      setDeletingCategoryBusy(false);
+    }
+  }
+
+  function handleRequestDeleteCategory(catName: string) {
+    const clean = catName.trim();
+    if (!clean) return;
+    const count = categoryCounts.get(clean.toLocaleLowerCase("pt-BR")) || 0;
+    const others = availableCategories.filter(
+      (c) => c.toLocaleLowerCase("pt-BR") !== clean.toLocaleLowerCase("pt-BR")
+    );
+
+    if (count > 0) {
+      setCategoryError(null);
+      setDeletingCategory(clean);
+      setReplacementCategory(others[0] || "");
+      setCustomReplacementCategory("");
+      setCategoryModalOpen(true);
+      return;
+    }
+
+    if (!confirm(`Deseja excluir a categoria "${clean}"?`)) return;
+    void executeDeleteCategory(clean, null);
+  }
+
   function marginBadgeClass(margin: number | null) {
     if (margin === null) return "bg-slate-100 text-slate-600";
     if (margin <= 0) return "bg-rose-100 text-rose-700";
@@ -560,13 +682,27 @@ export default function ProductsPage() {
             Gerencie o catálogo da loja, vincule matérias-primas e acompanhe custo e margem real
           </p>
         </div>
-        <button
-          onClick={openNew}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl kt-gradient kt-gradient-hover shadow-sm text-white text-sm font-bold cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Novo Produto
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setDeletingCategory(null);
+              setCategoryError(null);
+              setCategoryModalOpen(true);
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-bold cursor-pointer"
+          >
+            <Tag className="w-4 h-4 text-[#0077E6]" />
+            Categorias ({availableCategories.length})
+          </button>
+          <button
+            onClick={openNew}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl kt-gradient kt-gradient-hover shadow-sm text-white text-sm font-bold cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Novo Produto
+          </button>
+        </div>
       </div>
 
       {feedback && (
@@ -847,30 +983,48 @@ export default function ProductsPage() {
                       className="w-full px-3 py-2 rounded-xl border border-[#0095FF] text-sm focus:outline-none focus:ring-2 focus:ring-[#0095FF]/15"
                     />
                   ) : (
-                    <select
-                      required
-                      value={
-                        availableCategories.includes(category)
-                          ? category
-                          : availableCategories[0] || "Personalizados"
-                      }
-                      onChange={(e) => {
-                        if (e.target.value === NEW_CATEGORY_SENTINEL) {
-                          setIsCreatingCategory(true);
-                          setCategory("");
-                        } else {
-                          setCategory(e.target.value);
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        required
+                        value={
+                          availableCategories.includes(category)
+                            ? category
+                            : availableCategories[0] || "Personalizados"
                         }
-                      }}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-                    >
-                      {availableCategories.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                      <option value={NEW_CATEGORY_SENTINEL}>+ Nova categoria...</option>
-                    </select>
+                        onChange={(e) => {
+                          if (e.target.value === NEW_CATEGORY_SENTINEL) {
+                            setIsCreatingCategory(true);
+                            setCategory("");
+                          } else {
+                            setCategory(e.target.value);
+                          }
+                        }}
+                        className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                      >
+                        {availableCategories.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                        <option value={NEW_CATEGORY_SENTINEL}>+ Nova categoria...</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleRequestDeleteCategory(
+                            availableCategories.includes(category)
+                              ? category
+                              : availableCategories[0] || ""
+                          )
+                        }
+                        disabled={availableCategories.length === 0}
+                        title="Excluir categoria selecionada"
+                        aria-label="Excluir categoria selecionada"
+                        className="p-2 rounded-xl border border-slate-200 hover:bg-rose-50 hover:border-rose-200 text-rose-600 disabled:opacity-35 shrink-0 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -1457,6 +1611,142 @@ export default function ProductsPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Modal Gerenciar / Excluir Categorias */}
+      {categoryModalOpen && (
+        <div className="fixed inset-0 z-[60] bg-slate-950/55 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <Tag className="w-5 h-5 text-[#0077E6]" />
+                  Gerenciar Categorias
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Exclua categorias sem uso ou mova os produtos vinculados para outra categoria
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoryModalOpen(false);
+                  setDeletingCategory(null);
+                  setCategoryError(null);
+                }}
+                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {categoryError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                {categoryError}
+              </div>
+            )}
+
+            {deletingCategory && (
+              <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-3">
+                <p className="text-xs font-semibold text-amber-950">
+                  Para excluir <strong>&ldquo;{deletingCategory}&rdquo;</strong>, escolha para qual
+                  categoria os produtos vinculados serão movidos:
+                </p>
+                {(() => {
+                  const otherCats = availableCategories.filter(
+                    (c) =>
+                      c.toLocaleLowerCase("pt-BR") !==
+                      deletingCategory.trim().toLocaleLowerCase("pt-BR")
+                  );
+                  const targetReplacement =
+                    otherCats.length > 0 && replacementCategory !== "__custom__"
+                      ? replacementCategory || otherCats[0]
+                      : customReplacementCategory.trim();
+
+                  return (
+                    <>
+                      {otherCats.length > 0 ? (
+                        <select
+                          value={replacementCategory || otherCats[0]}
+                          onChange={(e) => setReplacementCategory(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-amber-300 bg-white text-sm"
+                        >
+                          {otherCats.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                          <option value="__custom__">+ Digitar nova categoria...</option>
+                        </select>
+                      ) : null}
+
+                      {(otherCats.length === 0 || replacementCategory === "__custom__") && (
+                        <input
+                          value={customReplacementCategory}
+                          onChange={(e) => setCustomReplacementCategory(e.target.value)}
+                          placeholder="Digite o nome da nova categoria substituta"
+                          className="w-full px-3 py-2 rounded-xl border border-amber-300 bg-white text-sm"
+                        />
+                      )}
+
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeletingCategory(null);
+                            setCategoryError(null);
+                          }}
+                          className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingCategoryBusy || !targetReplacement}
+                          onClick={() =>
+                            executeDeleteCategory(deletingCategory, targetReplacement)
+                          }
+                          className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                        >
+                          {deletingCategoryBusy
+                            ? "Movendo..."
+                            : "Mover produtos e excluir"}
+                        </button>
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+            )}
+
+            <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto border border-slate-200 rounded-xl">
+              {availableCategories.map((cat) => {
+                const count = categoryCounts.get(cat.toLocaleLowerCase("pt-BR")) || 0;
+                return (
+                  <div
+                    key={cat}
+                    className="px-4 py-2.5 flex items-center justify-between gap-3 bg-white hover:bg-slate-50"
+                  >
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">{cat}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {count} {count === 1 ? "produto" : "produtos"} na lista atual
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={deletingCategoryBusy}
+                      onClick={() => handleRequestDeleteCategory(cat)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 hover:bg-rose-50 text-rose-600 text-xs font-bold disabled:opacity-40 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Excluir
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

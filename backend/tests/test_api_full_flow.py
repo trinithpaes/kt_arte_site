@@ -640,5 +640,58 @@ def test_database_url_normalization_and_cloudinary_upload(client, auth_headers, 
     assert captured["data"]["folder"] == "kt-artes/products"
 
 
+def test_product_category_delete_and_reassignment(client, auth_headers):
+    # Categoria sem produtos pode ser removida sem replacement_category
+    empty_del = client.post(
+        "/api/v1/products/categories/delete",
+        headers=auth_headers,
+        json={"category": "Categoria Vazia"},
+    )
+    assert empty_del.status_code == 200, empty_del.text
+    assert empty_del.json()["reassigned_count"] == 0
+
+    prod = client.post(
+        "/api/v1/products",
+        headers=auth_headers,
+        json={
+            "name": "Camisa Teste Categoria",
+            "category": "Camisas Antigas",
+            "price": "35.00",
+            "is_published": True,
+        },
+    ).json()
+
+    # Tentar excluir categoria em uso sem substituta deve falhar com 400
+    fail_resp = client.post(
+        "/api/v1/products/categories/delete",
+        headers=auth_headers,
+        json={"category": "Camisas Antigas"},
+    )
+    assert fail_resp.status_code == 400
+
+    # Excluir informando categoria substituta reatribui os produtos e remove da loja
+    ok_resp = client.post(
+        "/api/v1/products/categories/delete",
+        headers=auth_headers,
+        json={
+            "category": "camisas antigas",
+            "replacement_category": "Camisetas",
+        },
+    )
+    assert ok_resp.status_code == 200, ok_resp.text
+    assert ok_resp.json()["reassigned_count"] == 1
+    assert ok_resp.json()["replacement_category"] == "Camisetas"
+
+    updated_prod = client.get(
+        f"/api/v1/products/{prod['id']}", headers=auth_headers
+    ).json()
+    assert updated_prod["category"] == "Camisetas"
+
+    pub_cats = client.get("/api/v1/store/categories").json()
+    assert "Camisas Antigas" not in pub_cats
+    assert "Camisetas" in pub_cats
+
+
+
 
 

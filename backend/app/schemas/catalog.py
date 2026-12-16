@@ -237,6 +237,29 @@ class ProductResponse(PublicProductResponse):
     has_sales: bool = False
 
 
+class ProductCategoryDeleteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    category: str = Field(min_length=1, max_length=80)
+    replacement_category: str | None = Field(default=None, max_length=80)
+
+    @field_validator("category")
+    @classmethod
+    def validate_category(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Informe a categoria que deseja excluir.")
+        return cleaned
+
+    @field_validator("replacement_category")
+    @classmethod
+    def validate_replacement(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned or None
+
+
 class CustomerCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
