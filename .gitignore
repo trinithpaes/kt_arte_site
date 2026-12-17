@@ -28,4 +28,9 @@ backend/uploads/products/*
 # Backups locais do banco
 backups/
 
+# Artefatos locais e caches de build/midia
+*.tsbuildinfo
+*.mp4
+fotos-catalogo/
+
 
